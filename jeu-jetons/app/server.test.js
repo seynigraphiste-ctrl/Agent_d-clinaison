@@ -46,7 +46,7 @@ test('parcours complet', async t => {
   A.equal((await a('admin/withdrawal', { id: 1, paid: false, note: 'x' })).s, 409);
   const ref = await Promise.all([1, 2].map(() => a('admin/withdrawal', { id: 2, paid: false, note: 'vérif' }))); A.deepEqual(ref.map(r => r.s).sort(), [200, 409]);
   A.equal((await c('me')).tokens, 3);
-  A.equal((await a('admin/question', { t: 'Q ?', a: ['a', 'b', 'c', 'd'] })).questions, 25);
+  A.equal((await a('admin/question', { t: 'Q ?', a: ['a', 'b', 'c', 'd'] })).questions, Object.keys(Q).length + 1);
   await a('admin/block', { id: 1, blocked: true }); A.equal((await c('withdraw', { op: 'Wave', n: 1 })).s, 403);
   const w = await join('761234567'); A.equal((await w('withdraw', { op: 'Orange Money', n: 1 })).s, 400);
   for (let i = 0; i < 5; i++) await x('admin/login', { password: 'faux' }); A.equal((await x('admin/login', { password: 'motdepasse-test' })).s, 429);

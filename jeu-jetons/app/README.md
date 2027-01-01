@@ -29,5 +29,5 @@ Ne jamais mettre `DEV=1` en ligne. Sauvegarder la base tous les jours.
 
 - Faire valider le règlement, l'autorisation du jeu et la protection des données (CDP au Sénégal) par un juriste.
 - Avoir le budget des gains disponible.
-- Passer de 24 à 300 questions ou plus (formulaire dans l'admin).
+- Faire relire les 314 questions de `questions.json`, puis en ajouter régulièrement (formulaire dans l'admin).
 - Vérifier l'identité d'un gagnant avant de payer : un numéro par compte n'empêche pas une personne d'avoir plusieurs SIM, ni un robot de jouer.

@@ -13,7 +13,7 @@ function draw() {
   $('done').innerHTML = w.filter(x => x.status !== 'wait').map(x => `<li><b>${cfa(x.n * D.value)}</b> via ${esc(x.op)} · ${esc(x.phone)} · ${dt(x.decided)}<br>${x.status === 'paid' ? 'Payé' : 'Refusé'} : ${esc(x.note)}</li>`).join('') || '<li>Rien pour le moment.</li>';
   $('users').innerHTML = D.users.map(u => `<li class="row"><span><b>${esc(u.phone)}</b> · étoiles : ${f(u.stars)} · jetons : ${u.tokens}<br>Parties : ${u.games} · bonnes réponses : ${u.asked ? Math.round(u.good / u.asked * 100) : 0} %</span><button data-u="${u.id}" data-b="${u.blocked ? '' : 1}">${u.blocked ? 'Réactiver' : 'Suspendre'}</button></li>`).join('') || '<li>Aucun joueur pour le moment.</li>';
   for (const k of ['budget', 'cost', 'max']) $('c-' + k).value = D[k];
-  $('qn').textContent = `Le jeu contient ${f(D.questions)} questions. Vise au moins 300 pour que les joueurs ne les apprennent pas par cœur.`;
+  $('qn').textContent = `Le jeu contient ${f(D.questions)} questions. Ajoutes-en régulièrement pour que les joueurs ne les apprennent pas par cœur.`;
 }
 $('lf').onsubmit = e => { e.preventDefault(); act(async () => { const d = await api('/login', { password: $('pw').value }); $('pw').value = ''; return d; }, '', 'm-l'); };
 $('out').onclick = async () => { await api('/logout', {}).catch(() => { }); show(false); };

@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY, user_id INTEGER NOT NU
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v INTEGER NOT NULL);
 INSERT OR IGNORE INTO settings VALUES('budget',500000),('cost',10000),('max',3);`);
 const one = (q, ...a) => db.prepare(q).get(...a), all = (q, ...a) => db.prepare(q).all(...a), run = (q, ...a) => db.prepare(q).run(...a);
-if (!one('SELECT 1 FROM questions')) for (const q of JSON.parse(fs.readFileSync(path.join(__dirname, 'questions.json'), 'utf8'))) run('INSERT INTO questions(data) VALUES(?)', JSON.stringify(q));
+// Les nouvelles questions du fichier s'ajoutent à chaque démarrage, sans doublon.
+for (const q of JSON.parse(fs.readFileSync(path.join(__dirname, 'questions.json'), 'utf8'))) run('INSERT OR IGNORE INTO questions(data) VALUES(?)', JSON.stringify(q));
 function tx(fn) { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } }
 
 class Bad extends Error { constructor(code, m) { super(m); this.code = code; } }
