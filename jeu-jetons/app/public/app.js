@@ -1,0 +1,55 @@
+'use strict';
+const $ = i => document.getElementById(i), f = n => n.toLocaleString('fr-FR'), cfa = n => f(n) + ' FCFA', pl = (n, w) => f(n) + ' ' + w + (n > 1 ? 's' : '');
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+let me = null, rules = null, result = null, timer, busy = false, tel = '';
+async function api(url, b) {
+  const r = await fetch('/api/' + url, b ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) } : {}).catch(() => { throw new Error('Connexion perdue. Vérifie ton réseau.'); });
+  const d = await r.json().catch(() => ({ error: 'Erreur du serveur. Réessaie.' }));
+  if (!r.ok) { if (r.status === 401 && me) { me = null; result = null; draw(); } throw new Error(d.error); }
+  return d;
+}
+// Une seule action à la fois : un double clic n'envoie pas deux demandes.
+async function act(msg, fn) { if (busy) return; busy = true; try { await fn(); } catch (e) { if ($(msg)) $(msg).textContent = e.message; } busy = false; }
+const M = '<p class="msg" id="m" role="status"></p>';
+
+function login(step) {
+  $('panel').innerHTML = step ? `<form class="stack" id="lf"><h2>Entre ton code</h2><p>Un SMS a été envoyé au ${esc(tel)}.</p><label>Code à 6 chiffres<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><div class="row"><button class="go">Jouer</button><button type="button" id="back">Changer de numéro</button></div>${M}</form>`
+    : `<form class="stack" id="lf"><h2>Réponds vite, gagne des jetons</h2><p>${f(rules.cost)} étoiles donnent 1 jeton, soit <b>${cfa(rules.value)}</b>. Jeu gratuit. Jetons encore disponibles : <b>${f(rules.remaining)}</b>.</p><label>Ton numéro de téléphone<input id="tel" type="tel" autocomplete="tel" maxlength="17" placeholder="77 123 45 67" required></label><label class="check"><input id="adult" type="checkbox" required><span>J'ai 18 ans ou plus et j'accepte le règlement du jeu.</span></label><div><button class="go">Recevoir mon code</button></div>${M}</form>`;
+  if (step) $('back').onclick = () => login(0); else $('tel').value = tel;
+  $('lf').onsubmit = e => { e.preventDefault(); act('m', async () => { if (step) { me = await api('login', { phone: tel, code: $('code').value }); draw(); } else { tel = $('tel').value; await api('code', { phone: tel, adult: $('adult').checked }); login(1); $('code').focus(); } }); };
+}
+function game() {
+  clearInterval(timer);
+  const g = me?.game, good = result ? result.good : g ? g.good : 0;
+  $('car').style.left = `calc(3% + (94% - clamp(150px,27vw,240px) - 30px) * ${good / 10})`;
+  if (!me) return login(0);
+  const P = $('panel');
+  if (result?.end) { P.innerHTML = `<h2>${result.good} bonne${result.good > 1 ? 's' : ''} réponse${result.good > 1 ? 's' : ''} sur 10</h2><p>Tu gagnes <b>${pl(result.won, 'étoile')}</b>. Ton total est de ${pl(me.stars, 'étoile')}${me.stars >= me.cost ? ' : tu peux demander un jeton dans ton portefeuille.' : `, encore ${f(me.cost - me.stars)} pour un jeton.`}</p><div><button class="go" id="go">Continuer</button></div>`; $('go').onclick = () => { result = null; game(); }; return; }
+  if (!result && (!g || g.ready)) {
+    P.innerHTML = `<h2>${g ? 'Ta partie est en cours' : '10 questions pour atteindre l\'arrivée'}</h2><p>Chaque bonne réponse fait avancer le car et rapporte 6 à 10 étoiles. Tu as 15 secondes par question, et le temps continue même si tu quittes la page.</p><div class="row"><b>${pl(me.stars, 'étoile')} · ${pl(me.plays, 'partie')} aujourd'hui</b><button class="go" id="go" ${g || me.plays ? '' : 'disabled'}>${g ? 'Reprendre' : me.plays ? 'Démarrer' : 'Reviens demain'}</button></div>${M}`;
+    $('go').onclick = () => act('m', async () => { me = await api('start', {}); game(); }); return;
+  }
+  const v = result || g;
+  P.innerHTML = `<div class="row"><b>Question ${v.i + 1} sur 10</b><b>${pl(v.won, 'étoile')}</b></div><div class="bar"><i id="tb"></i></div><h2>${esc(v.q)}</h2><div class="ans">${v.a.map((a, i) => `<button data-i="${i}" ${result ? 'disabled' : ''} class="${result ? a === result.ok ? 'ok' : i === result.pick ? 'ko' : '' : ''}">${esc(a)}</button>`).join('')}</div><div class="row"><p class="msg" id="m" role="status">${result ? result.right ? `Bonne réponse, +${result.gain} étoiles` : (result.late || result.pick < 0 ? 'Temps écoulé' : 'Raté') + '. Réponse : ' + esc(result.ok) : ''}</p>${result ? `<button class="go" id="next">${result.done ? 'Voir le résultat' : 'Question suivante'}</button>` : ''}</div>`;
+  if (result) { $('tb').style.width = '0'; $('next').focus({ preventScroll: true }); $('next').onclick = () => { if (result.done) { result.end = true; return draw(); } act('m', async () => { me = await api('next', {}); result = null; game(); }); }; return; }
+  const end = performance.now() + g.left, send = pick => act('m', async () => { const r = await api('answer', { i: g.i, pick }); me = r.me; result = { ...r, pick, i: g.i, q: g.q, a: g.a }; draw(); });
+  const tick = () => { const l = end - performance.now(); $('tb').style.width = Math.max(0, l / g.time * 100) + '%'; if (l <= 0) { clearInterval(timer); send(-1); } };
+  timer = setInterval(tick, 100); $('tb').style.width = g.left / g.time * 100 + '%';
+  P.querySelectorAll('[data-i]').forEach(b => b.onclick = () => send(+b.dataset.i));
+}
+function wallet() {
+  if (!me) return;
+  $('w-tok').textContent = f(me.tokens); $('w-val').textContent = `Valeur : ${cfa(me.tokens * me.value)} (1 jeton = ${cfa(me.value)})`;
+  $('w-bar').style.width = Math.min(100, me.stars / me.cost * 100) + '%'; $('w-star').textContent = `${f(me.stars)} étoiles sur ${f(me.cost)} pour le prochain jeton. Jetons encore disponibles : ${f(me.remaining)}.`;
+  $('convert').disabled = me.stars < me.cost || !me.remaining; $('w-tel').textContent = me.phone;
+  $('hist').innerHTML = me.withdrawals.map(w => `<li><b>${cfa(w.n * me.value)}</b> via ${esc(w.op)} · ${new Date(w.created).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })}<br>${w.status === 'wait' ? 'En attente de paiement' : w.status === 'paid' ? 'Payé, référence ' + esc(w.note) : 'Refusé, jetons rendus : ' + esc(w.note)}</li>`).join('') || '<li>Aucun retrait pour le moment.</li>';
+}
+function route() { const h = me && location.hash === '#portefeuille' ? 'portefeuille' : 'jouer'; for (const v of ['jouer', 'portefeuille']) $('v-' + v).hidden = v !== h; $('nav').hidden = !me; document.querySelectorAll('nav a').forEach(a => a.hash === '#' + h ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); }
+function draw() { route(); wallet(); game(); }
+addEventListener('hashchange', route);
+$('convert').onclick = () => act('m-conv', async () => { me = await api('convert', {}); $('m-conv').textContent = '1 jeton ajouté.'; wallet(); });
+$('wd').onsubmit = e => { e.preventDefault(); act('m-wd', async () => { me = await api('withdraw', { op: $('op').value, n: Number($('nb').value) }); $('m-wd').textContent = 'Demande envoyée. Tu verras ici quand elle sera payée.'; wallet(); }); };
+$('logout').onclick = () => act('m-wd', async () => { await api('logout', {}); me = result = null; location.hash = ''; draw(); });
+$('rules').onclick = () => act('m', async () => { rules = await api('rules'); $('rtxt').innerHTML = [`Le jeu est gratuit et réservé aux personnes de 18 ans ou plus. Un seul compte par personne.`, `Une partie compte 10 questions de 15 secondes. Une bonne réponse rapporte 6 à 10 étoiles selon la rapidité. Tu as ${pl(rules.max, 'partie')} par jour.`, `${f(rules.cost)} étoiles s'échangent contre 1 jeton de ${cfa(rules.value)}.`, `Le budget total des gains est de ${cfa(rules.budget)}. Il reste ${pl(rules.remaining, 'jeton')}, attribué${rules.remaining > 1 ? 's' : ''} dans l'ordre des échanges. Une fois le budget épuisé, les étoiles ne peuvent plus être échangées.`, `Chaque retrait est vérifié puis payé sur le numéro du compte. Un compte qui triche peut être suspendu.`, `Nous gardons ton numéro, tes parties et tes retraits pour gérer le jeu et les paiements. Nous ne demandons jamais ton code secret Wave ou Orange Money.`].map(t => `<p>${esc(t)}</p>`).join(''); $('dlg').showModal(); });
+$('close').onclick = () => $('dlg').close();
+(async () => { try { rules = await api('rules'); } catch (e) { return $('panel').textContent = e.message; } try { me = await api('me'); } catch { } draw(); })();

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jeton Rapide</title>
+<link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Nunito+Sans:wght@400;700;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script></head><body>
+<header><h1>Jeton Rapide</h1><nav id="nav" aria-label="Pages" hidden><a href="#jouer">Jouer</a><a href="#portefeuille">Portefeuille</a></nav></header>
+<section id="v-jouer">
+<div id="scene" role="img" aria-label="Un car rapide roule vers l'arrivée le long de la mer">
+<svg viewBox="0 0 900 290" preserveAspectRatio="xMidYMax slice"><circle cx="720" cy="62" r="34" fill="#fff3b0"/><path d="M0 150h900v60H0z" fill="#2a8fc4"/><path d="M0 170q60-9 120 0t120 0 120 0 120 0 120 0 120 0 120 0 120 0" fill="none" stroke="#9bd9ee" stroke-width="3"/>
+<path d="M0 185q140-50 300-12t330-4 270 6v45H0z" fill="#efc578"/>
+<g fill="#7a4a2b"><path d="M188 205q12-50 0-88l-38-26 5-5 34 18-5-34h7l9 32 20-36 6 4-13 42 35-24 4 6-36 28q-8 40 8 83z"/></g><g fill="#3f7d3a"><ellipse cx="150" cy="84" rx="27" ry="12"/><ellipse cx="192" cy="64" rx="28" ry="13"/><ellipse cx="228" cy="60" rx="24" ry="12"/><ellipse cx="254" cy="88" rx="25" ry="11"/></g>
+<path d="M0 203h900v87H0z" fill="#3b3f4d"/><path d="M0 203h900v7H0z" fill="#e9dfc8"/><path d="M0 250h900" stroke="#fff" stroke-width="5" stroke-dasharray="44 32"/></svg>
+<svg id="flag" viewBox="0 0 54 110"><path d="M6 4v106" stroke="#0a2560" stroke-width="6"/><path d="M9 6h42v32H9z" fill="#fff"/><path d="M9 6h14v11H9zm28 0h14v11H37zM23 17h14v11H23zM9 28h14v10H9zm28 0h14v10H37z" fill="#0a2560"/></svg>
+<svg id="car" viewBox="0 0 240 140"><ellipse cx="120" cy="130" rx="108" ry="7" fill="#0005"/><path d="M34 14h112v9H34z" fill="#7a4a2b"/><path d="M46 3h36v12H46zM88 6h40v9H88z" fill="#d92b1c"/><path d="M14 30q0-8 8-8h140q12 0 19 10l18 30 24 7q9 3 9 12v34H14z" fill="#ffc61c"/><path d="M14 78h218v37H14z" fill="#1553b6"/><path d="M14 74h218v7H14z" fill="#fff"/><path d="M14 107h218v8H14z" fill="#0a2560"/><path d="M26 36h30v28H26zM64 36h30v28H64zM102 36h30v28h-30zM142 36h17q7 0 11 7l12 21h-40z" fill="#c8ecf7" stroke="#0a2560" stroke-width="3"/><path d="m32 94 9-9 9 9-9 9zm150 0 9-9 9 9-9 9z" fill="#ffc61c"/><text x="116" y="101" text-anchor="middle" font-family="'Bowlby One',sans-serif" font-size="17" fill="#fff">ALHAMDOU</text><circle cx="226" cy="88" r="5" fill="#fff3b0"/><g fill="#15171f"><circle cx="56" cy="115" r="18"/><circle cx="188" cy="115" r="18"/></g><g fill="#d9dde6"><circle cx="56" cy="115" r="8"/><circle cx="188" cy="115" r="8"/></g></svg>
+</div>
+<main><div id="panel"><p>Chargement…</p></div></main></section>
+<section id="v-portefeuille" hidden><main class="stack"><div class="two">
+<div class="card blue"><h2>Mes jetons</h2><div class="big" id="w-tok"></div><p id="w-val"></p><div class="bar"><i id="w-bar"></i></div><p id="w-star"></p><button id="convert">Échanger contre 1 jeton</button><p class="msg" id="m-conv" role="status"></p></div>
+<form class="card" id="wd"><h2>Retirer</h2><p>L'argent est envoyé au numéro de ton compte : <b id="w-tel"></b>.</p><label>Service<select id="op"><option>Wave</option><option>Orange Money</option></select></label><label>Nombre de jetons<input id="nb" type="number" min="1" step="1" value="1"></label><button class="go">Demander le retrait</button><p class="msg" id="m-wd" role="status"></p></form></div>
+<div class="card"><h2>Historique</h2><ul id="hist"></ul></div><div class="row"><button id="logout">Se déconnecter</button></div></main></section>
+<footer><button class="link" id="rules">Règlement du jeu</button></footer>
+<dialog id="dlg"><div class="stack"><h2>Règlement du jeu</h2><div id="rtxt" class="stack"></div><button class="go" id="close">Fermer</button></div></dialog>
+</body></html>

@@ -1,0 +1,24 @@
+'use strict';
+const $ = i => document.getElementById(i), f = n => n.toLocaleString('fr-FR'), cfa = n => f(n) + ' FCFA';
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), dt = t => new Date(t).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+let D, busy = false;
+async function api(url, b) { const r = await fetch('/api/admin' + url, b ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) } : {}); const d = await r.json(); if (!r.ok) { if (r.status === 401) show(false); throw new Error(d.error); } return d; }
+const show = on => { $('dash').hidden = $('out').hidden = !on; $('login').hidden = on; };
+async function act(fn, ok = '', m = 'm') { if (busy) return; busy = true; try { D = await fn(); draw(); $(m).textContent = ok; } catch (e) { $(m).textContent = e.message; } busy = false; if (m === 'm' && $(m).textContent) $(m).scrollIntoView({ block: 'center' }); }
+function draw() {
+  show(true); const used = D.issued * D.value, rest = Math.max(0, D.budget - used);
+  $('a-left').textContent = cfa(rest); $('a-txt').textContent = `sur ${cfa(D.budget)}. Jetons attribués : ${f(D.issued)}. Jetons encore possibles : ${f(Math.floor(rest / D.value))}.`; $('a-bar').style.width = (D.budget ? Math.min(100, used / D.budget * 100) : 100) + '%';
+  const w = D.withdrawals, wait = w.filter(x => x.status === 'wait');
+  $('reqs').innerHTML = wait.map(x => `<li class="stack"><p><b>${cfa(x.n * D.value)}</b> via ${esc(x.op)} au <b>${esc(x.phone)}</b><br>Demandé le ${dt(x.created)} · inscrit le ${dt(x.joined)} · parties : ${x.games}${x.blocked ? ' · <b>compte suspendu</b>' : ''}</p><label>Référence du paiement, ou motif du refus<input id="n${x.id}" maxlength="120"></label><div class="row"><button class="go" data-w="${x.id}" data-p="1">J'ai payé</button><button data-w="${x.id}">Refuser et rendre les jetons</button></div></li>`).join('') || '<li>Aucune demande en attente.</li>';
+  $('done').innerHTML = w.filter(x => x.status !== 'wait').map(x => `<li><b>${cfa(x.n * D.value)}</b> via ${esc(x.op)} · ${esc(x.phone)} · ${dt(x.decided)}<br>${x.status === 'paid' ? 'Payé' : 'Refusé'} : ${esc(x.note)}</li>`).join('') || '<li>Rien pour le moment.</li>';
+  $('users').innerHTML = D.users.map(u => `<li class="row"><span><b>${esc(u.phone)}</b> · étoiles : ${f(u.stars)} · jetons : ${u.tokens}<br>Parties : ${u.games} · bonnes réponses : ${u.asked ? Math.round(u.good / u.asked * 100) : 0} %</span><button data-u="${u.id}" data-b="${u.blocked ? '' : 1}">${u.blocked ? 'Réactiver' : 'Suspendre'}</button></li>`).join('') || '<li>Aucun joueur pour le moment.</li>';
+  for (const k of ['budget', 'cost', 'max']) $('c-' + k).value = D[k];
+  $('qn').textContent = `Le jeu contient ${f(D.questions)} questions. Vise au moins 300 pour que les joueurs ne les apprennent pas par cœur.`;
+}
+$('lf').onsubmit = e => { e.preventDefault(); act(async () => { const d = await api('/login', { password: $('pw').value }); $('pw').value = ''; return d; }, '', 'm-l'); };
+$('out').onclick = async () => { await api('/logout', {}).catch(() => { }); show(false); };
+$('reqs').onclick = e => { const { w, p } = e.target.dataset; if (w) act(() => api('/withdrawal', { id: +w, paid: !!p, note: $('n' + w).value }), 'Retrait mis à jour.'); };
+$('users').onclick = e => { const { u, b } = e.target.dataset; if (u) act(() => api('/block', { id: +u, blocked: !!b }), 'Compte mis à jour.'); };
+$('cfg').onsubmit = e => { e.preventDefault(); act(() => api('/settings', { budget: +$('c-budget').value, cost: +$('c-cost').value, max: +$('c-max').value }), 'Règles enregistrées.'); };
+$('qf').onsubmit = e => { e.preventDefault(); act(async () => { const d = await api('/question', { t: $('q-t').value, a: [0, 1, 2, 3].map(i => $('q-' + i).value) }); $('qf').reset(); return d; }, 'Question ajoutée.'); };
+api('').then(d => { D = d; draw(); }).catch(() => show(false));
