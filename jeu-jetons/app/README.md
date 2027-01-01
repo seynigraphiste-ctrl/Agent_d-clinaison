@@ -12,18 +12,29 @@ DEV=1 ADMIN_PASSWORD='choisis-un-long-mot-de-passe' npm start
 
 Jeu : http://localhost:3000, admin : http://localhost:3000/admin. Tests : `npm test`.
 
-## Mettre en ligne
+## Mettre en ligne avec cPanel (Setup Node.js App)
 
-Hébergeur avec HTTPS, disque persistant et **une seule instance** du serveur. Variables :
+1. Dans le gestionnaire de fichiers, crée le dossier `jeton-rapide` **à côté** de `public_html`, pas dedans. Envoie le zip et décompresse-le dans ce dossier.
+2. « Setup Node.js App » → « Create Application » :
+   - Node.js version : 22.13 ou plus récent
+   - Application mode : Production
+   - Application root : `jeton-rapide`
+   - Application URL : `iconecreation.com/Jetonrapide`
+   - Application startup file : `server.js`
+3. Ajoute les variables, enregistre, puis « Restart ». « Run NPM Install » est inutile.
 
-| Variable | Rôle |
+| Variable | Valeur |
 |---|---|
 | `ADMIN_PASSWORD` | 12 caractères minimum |
-| `SMS_URL`, `SMS_TOKEN` | Accès au fournisseur SMS (adapter la fonction `sms` de `server.js` à son format) |
-| `DB_FILE` | Chemin de la base sur le disque persistant |
-| `TRUST_PROXY` | `1` seulement si le serveur est derrière exactement un proxy |
+| `BASE_PATH` | `/Jetonrapide` |
+| `TEST_PHONES` | Numéros autorisés pendant l'essai, séparés par des virgules |
+| `SMS_URL`, `SMS_TOKEN` | À remplir pour ouvrir au public (adapter la fonction `sms` de `server.js` au fournisseur) |
+| `DB_FILE` | Facultatif : chemin de la base (`jeu.db` dans le dossier du jeu par défaut) |
+| `TRUST_PROXY` | `1` si l'adresse affichée en bas de l'admin n'est pas la tienne. Si elle reste fausse, retire la variable. |
 
-Ne jamais mettre `DEV=1` en ligne. Sauvegarder la base tous les jours.
+Le jeu est à `https://iconecreation.com/Jetonrapide` et l'admin à `https://iconecreation.com/Jetonrapide/admin`. Le site doit être en HTTPS.
+
+Ne jamais mettre `DEV=1` en ligne. Pour une mise à jour, remplace les fichiers du zip sans toucher à `jeu.db`, puis « Restart ». Sauvegarde `jeu.db`, `jeu.db-wal` et `jeu.db-shm` tous les jours.
 
 ## Avant d'ouvrir au public
 

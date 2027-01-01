@@ -1,9 +1,10 @@
 'use strict';
 const $ = i => document.getElementById(i), f = n => n.toLocaleString('fr-FR'), cfa = n => f(n) + ' FCFA', pl = (n, w) => f(n) + ' ' + w + (n > 1 ? 's' : '');
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const BASE = document.documentElement.dataset.base;
 let me = null, rules = null, result = null, timer, busy = false, tel = '';
 async function api(url, b) {
-  const r = await fetch('/api/' + url, b ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) } : {}).catch(() => { throw new Error('Connexion perdue. Vérifie ton réseau.'); });
+  const r = await fetch(BASE + 'api/' + url, b ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) } : {}).catch(() => { throw new Error('Connexion perdue. Vérifie ton réseau.'); });
   const d = await r.json().catch(() => ({ error: 'Erreur du serveur. Réessaie.' }));
   if (!r.ok) { if (r.status === 401 && me) { me = null; result = null; draw(); } throw new Error(d.error); }
   return d;

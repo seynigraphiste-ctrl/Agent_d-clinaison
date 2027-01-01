@@ -64,3 +64,20 @@ test('parcours complet', async t => {
   for (let i = 0; i < 5; i++) await x('admin/login', { password: 'faux' }); A.equal((await x('admin/login', { password: 'motdepasse-test' })).s, 429);
   A.ok(!/Error/.test(log), log);
 });
+
+test('hébergement : sous-dossier, essai privé et redémarrage', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jeu-')); let p;
+  const start = async () => { let log = ''; p = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: { ...process.env, DEV: '', SMS_URL: '', ADMIN_PASSWORD: 'motdepasse-test', BASE_PATH: '/Jetonrapide', TEST_PHONES: '77 123 45 67, +221761234567', PORT: '0', DB_FILE: path.join(dir, 'b.db') } }); p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d); for (let i = 0; i < 100; i++) { const m = log.match(/port (\d+)/); if (m) return 'http://127.0.0.1:' + m[1]; await new Promise(r => setTimeout(r, 50)); } throw new Error(log); };
+  t.after(() => { p.kill(); });
+  const post = (b, u, v) => fetch(b + u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(v) });
+  let b = await start();
+  for (const u of ['/Jetonrapide', '/Jetonrapide/', '/']) A.match(await (await fetch(b + u)).text(), /data-base="\/Jetonrapide\/"[^]*src="\/Jetonrapide\/app\.js"/);
+  A.equal((await fetch(b + '/Jetonrapide/app.js')).status, 200);
+  A.equal((await post(b, '/Jetonrapide/api/code', { phone: '701234567', adult: true })).status, 403);
+  for (const phone of ['771234567', '761234567']) A.equal((await post(b, '/Jetonrapide/api/code', { phone, adult: true })).status, 200);
+  const d = await (await post(b, '/Jetonrapide/api/admin/login', { password: 'motdepasse-test' })).json(); A.equal(d.codes.length, 2);
+  const end = new Promise(r => p.once('exit', r)); p.kill(); await end; b = await start();
+  const r = await post(b, '/Jetonrapide/api/login', { phone: '771234567', code: d.codes.find(c => c.phone === '771234567').code });
+  A.equal(r.status, 200, 'le code reste valable après redémarrage'); A.match(r.headers.get('set-cookie'), /Path=\/Jetonrapide; HttpOnly; SameSite=Strict; .*Secure/);
+  A.equal((await post(b, '/Jetonrapide/api/code', { phone: '771234567', adult: true })).status, 429, 'la limite SMS aussi');
+});
