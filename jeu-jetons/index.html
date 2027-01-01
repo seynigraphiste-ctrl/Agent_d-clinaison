@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jeton Rapide</title>
+<meta name="claude:search" content="Démo d'un jeu de quiz en français sur le Sénégal et l'Afrique. Le joueur répond à dix questions chronométrées, fait avancer un car rapide jaune et bleu, cumule des étoiles, les échange contre des jetons et simule un retrait mobile money. Inclut un portefeuille et un espace admin. Aucun argent réel.">
+<link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Nunito+Sans:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--y:#ffc61c;--b:#123f9c;--d:#0a2560;--r:#d92b1c;--w:#fff}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;color-scheme:light;background:var(--y);color:var(--d);font:17px/1.5 'Nunito Sans',system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:'Bowlby One','Arial Black',sans-serif;font-weight:400;line-height:1.1;margin:0}
+h1{font-size:clamp(21px,5vw,32px)}h2{font-size:clamp(25px,5.5vw,38px);text-wrap:balance}
+p{margin:0;max-width:62ch}
+.note{background:var(--r);color:#fff;text-align:center;padding:7px 16px;font-weight:700;font-size:15px}
+.note p{margin:auto}
+header,main{max-width:900px;margin:auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+nav{display:flex;gap:4px;background:var(--b);padding:4px;border-radius:12px}
+nav a{color:#fff;text-decoration:none;font-weight:700;padding:9px 14px;border-radius:9px;min-height:44px}
+nav a[aria-current]{background:#fff;color:var(--d)}
+button,input,select{font:inherit;min-height:48px;border-radius:12px;border:2px solid var(--d);padding:9px 16px;color:var(--d);background:#fff}
+button{font-weight:900;cursor:pointer}
+button.go{background:var(--r);border-color:var(--r);color:#fff}
+button:disabled{opacity:.55;cursor:not-allowed}
+:focus-visible{outline:4px solid var(--r);outline-offset:2px}.note~* button.go:focus-visible{outline-color:var(--d)}
+#scene{position:relative;height:clamp(190px,34vw,290px);overflow:hidden;background:linear-gradient(#58b8ec,#d8f1f8)}
+#scene>svg:first-child{position:absolute;bottom:0;left:0;width:100%;height:100%}
+#car{position:absolute;bottom:5%;left:3%;width:clamp(150px,27vw,240px);transition:left .8s ease-out}
+#flag{position:absolute;bottom:17%;right:3%;width:54px}
+#panel,.card{background:#fff;border-radius:20px;padding:clamp(18px,4vw,32px);display:grid;gap:16px}
+.ans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}
+.ans button{text-align:left;min-height:58px;background:#eaf1ff;opacity:1}
+.ans .ok{background:#11713b;border-color:#11713b;color:#fff}.ans .ko{background:var(--r);border-color:var(--r);color:#fff}
+.bar{height:14px;border-radius:9px;background:#d3def5;overflow:hidden}.bar i{display:block;height:100%;background:var(--b)}
+.row{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+.stack{display:grid;gap:16px}.two{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.blue{background:var(--b);color:#fff}.blue button{border-color:#fff}.blue .bar{background:#ffffff40}.blue .bar i{background:var(--y)}
+.big{font-size:clamp(34px,8vw,56px)}
+label{display:grid;gap:5px;font-weight:700}form{display:grid;gap:14px}input,select{width:100%}
+ul{list-style:none;margin:0;padding:0}li{padding:12px 0;border-top:2px solid #d3def5}
+.msg{font-weight:900;min-height:1.5em}
+@media(max-width:600px){nav{width:100%}nav a{flex:1;text-align:center;padding-inline:6px}}
+@media(prefers-reduced-motion:reduce){#car{transition:none}}
+</style></head><body>
+<div class="note"><p>Démo : les jetons et les retraits sont simulés. Aucun argent réel.</p></div>
+<header><h1>Jeton Rapide</h1><nav aria-label="Pages"><a href="#jouer">Jouer</a><a href="#portefeuille">Portefeuille</a><a href="#admin">Admin</a></nav></header>
+
+<section id="v-jouer">
+<div id="scene" role="img" aria-label="Un car rapide roule vers l'arrivée le long de la mer">
+<svg viewBox="0 0 900 290" preserveAspectRatio="xMidYMax slice"><circle cx="720" cy="62" r="34" fill="#fff3b0"/><path d="M0 150h900v60H0z" fill="#2a8fc4"/><path d="M0 170q60-9 120 0t120 0 120 0 120 0 120 0 120 0 120 0 120 0" fill="none" stroke="#9bd9ee" stroke-width="3"/>
+<path d="M0 185q140-50 300-12t330-4 270 6v45H0z" fill="#efc578"/>
+<g fill="#7a4a2b"><path d="M188 205q12-50 0-88l-38-26 5-5 34 18-5-34h7l9 32 20-36 6 4-13 42 35-24 4 6-36 28q-8 40 8 83z"/></g><g fill="#3f7d3a"><ellipse cx="150" cy="84" rx="27" ry="12"/><ellipse cx="192" cy="64" rx="28" ry="13"/><ellipse cx="228" cy="60" rx="24" ry="12"/><ellipse cx="254" cy="88" rx="25" ry="11"/></g>
+<path d="M0 203h900v87H0z" fill="#3b3f4d"/><path d="M0 203h900v7H0z" fill="#e9dfc8"/><path d="M0 250h900" stroke="#fff" stroke-width="5" stroke-dasharray="44 32"/></svg>
+<svg id="flag" viewBox="0 0 54 110"><path d="M6 4v106" stroke="#0a2560" stroke-width="6"/><path d="M9 6h42v32H9z" fill="#fff"/><path d="M9 6h14v11H9zm28 0h14v11H37zM23 17h14v11H23zM9 28h14v10H9zm28 0h14v10H37z" fill="#0a2560"/></svg>
+<svg id="car" viewBox="0 0 240 140"><ellipse cx="120" cy="130" rx="108" ry="7" fill="#0005"/><path d="M34 14h112v9H34z" fill="#7a4a2b"/><path d="M46 3h36v12H46zM88 6h40v9H88z" fill="#d92b1c"/><path d="M14 30q0-8 8-8h140q12 0 19 10l18 30 24 7q9 3 9 12v34H14z" fill="#ffc61c"/><path d="M14 78h218v37H14z" fill="#1553b6"/><path d="M14 74h218v7H14z" fill="#fff"/><path d="M14 107h218v8H14z" fill="#0a2560"/><path d="M26 36h30v28H26zM64 36h30v28H64zM102 36h30v28h-30zM142 36h17q7 0 11 7l12 21h-40z" fill="#c8ecf7" stroke="#0a2560" stroke-width="3"/><path d="m32 94 9-9 9 9-9 9zm150 0 9-9 9 9-9 9z" fill="#ffc61c"/><text x="116" y="101" text-anchor="middle" font-family="'Bowlby One',sans-serif" font-size="17" fill="#fff">ALHAMDOU</text><circle cx="226" cy="88" r="5" fill="#fff3b0"/><g fill="#15171f"><circle cx="56" cy="115" r="18"/><circle cx="188" cy="115" r="18"/></g><g fill="#d9dde6"><circle cx="56" cy="115" r="8"/><circle cx="188" cy="115" r="8"/></g></svg>
+</div>
+<main><div id="panel"></div></main></section>
+
+<section id="v-portefeuille"><main class="stack"><div class="two">
+<div class="card blue"><h2>Mes jetons</h2><div class="big" id="w-tok"></div><p id="w-val"></p><div class="bar"><i id="w-bar"></i></div><p id="w-star"></p><button id="convert">Échanger contre 1 jeton</button><p class="msg" id="m-conv" role="status"></p></div>
+<form class="card" id="wd"><h2>Retirer</h2><label>Service<select id="op"><option>Wave</option><option>Orange Money</option></select></label><label>Numéro de téléphone (fictif pour la démo)<input id="tel" inputmode="tel" maxlength="17" placeholder="77 555 01 23"></label><label>Nombre de jetons<input id="nb" type="number" min="1" step="1" value="1"></label><button class="go">Demander le retrait</button><p class="msg" id="m-wd" role="status"></p></form></div>
+<div class="card"><h2>Historique</h2><ul id="hist"></ul></div></main></section>
+
+<section id="v-admin"><main class="stack"><div class="card blue"><h2>Budget des gains</h2><div class="big" id="a-left"></div><p id="a-txt"></p><div class="bar"><i id="a-bar"></i></div></div>
+<div class="card"><h2>Retraits à valider</h2><ul id="reqs"></ul></div>
+<form class="card" id="cfg"><h2>Règles du jeu</h2><div class="two"><label>Budget total (FCFA)<input id="c-budget" type="number" min="0" step="50000"></label><label>Étoiles pour 1 jeton<input id="c-cost" type="number" min="10" step="10"></label><label>Parties par jour<input id="c-max" type="number" min="1" step="1"></label></div><div class="row"><button class="go">Enregistrer</button><button type="button" id="reset">Remettre la démo à zéro</button></div><p class="msg" id="m-cfg" role="status"></p></form>
+<p>Dans la vraie application, cet espace sera protégé par un mot de passe et les calculs se feront sur un serveur.</p></main></section>
+
+<script>{
+const VALUE=50000,KEY='jeton-rapide-1',TIME=15;
+const Q=[["Quelle est la capitale du Sénégal ?","Dakar","Thiès","Saint-Louis","Kaolack"],["En quelle année le Sénégal devient-il indépendant ?","1960","1945","1958","1975"],["Qui fut le premier président du Sénégal ?","Léopold Sédar Senghor","Abdou Diouf","Abdoulaye Wade","Blaise Diagne"],["Quel est l'autre nom du lac Retba ?","Le lac Rose","Le lac Bleu","Le lac Tchad","Le lac de Guiers"],["Qui a écrit « Une si longue lettre » ?","Mariama Bâ","Aminata Sow Fall","Ken Bugul","Fatou Diome"],["Quel pays a remporté la CAN 2021 ?","Le Sénégal","L'Égypte","Le Cameroun","L'Algérie"],["Quel fleuve sépare le Sénégal de la Mauritanie ?","Le Sénégal","Le Niger","La Gambie","La Casamance"],["Quel pays est presque entièrement entouré par le Sénégal ?","La Gambie","La Guinée-Bissau","Le Mali","Le Cap-Vert"],["Combien de cordes compte la kora classique ?","21","6","12","36"],["Comment appelle-t-on la lutte sénégalaise en wolof ?","Laamb","Sabar","Mbalax","Teranga"],["Quel arbre est un symbole du Sénégal ?","Le baobab","Le cèdre","L'olivier","Le sapin"],["Dans quelle ville se déroule le Grand Magal ?","Touba","Tivaouane","Ziguinchor","Mbour"],["Avec qui Youssou N'Dour chante-t-il « 7 Seconds » ?","Neneh Cherry","Angélique Kidjo","Céline Dion","Tina Turner"],["Qui a réalisé le film « La Noire de… » ?","Ousmane Sembène","Djibril Diop Mambéty","Souleymane Cissé","Abderrahmane Sissako"],["Quelle île se trouve au large de Dakar ?","Gorée","Zanzibar","Djerba","Bioko"],["Quel est le plus grand pays d'Afrique par sa superficie ?","L'Algérie","Le Soudan","La RD Congo","Le Nigeria"],["Quel est le pays le plus peuplé d'Afrique ?","Le Nigeria","L'Égypte","L'Éthiopie","L'Afrique du Sud"],["Dans quel pays se trouve le Kilimandjaro ?","La Tanzanie","Le Kenya","L'Ouganda","L'Éthiopie"],["Quelle est la capitale politique de la Côte d'Ivoire ?","Yamoussoukro","Abidjan","Bouaké","San-Pédro"],["Quelle est la capitale du Mali ?","Bamako","Tombouctou","Niamey","Ségou"],["En quelle année Nelson Mandela devient-il président ?","1994","1990","1985","2000"],["Où se trouve le siège de l'Union africaine ?","Addis-Abeba","Nairobi","Le Caire","Abuja"],["Sur quel fleuve se trouvent les chutes Victoria ?","Le Zambèze","Le Nil","Le Congo","L'Orange"],["Quel est le plus grand désert chaud du monde ?","Le Sahara","Le Kalahari","Le Namib","Le Gobi"]];
+const $=i=>document.getElementById(i),f=n=>n.toLocaleString('fr-FR'),cfa=n=>f(n)+' FCFA',pl=(n,w)=>f(n)+' '+w+(n>1?'s':'');
+const today=()=>new Date().toLocaleDateString('fr-CA');
+const fresh=()=>({stars:430,tokens:0,issued:0,budget:500000,cost:500,max:3,day:today(),played:0,reqs:[],next:1});
+let S=fresh(),g=null,timer;
+try{const o=JSON.parse(localStorage.getItem(KEY));if(o)S={...S,...o}}catch{}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
+const mix=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const left=()=>{if(S.day!==today()){S.day=today();S.played=0}return Math.max(0,S.max-S.played)};
+const car=()=>{const p=g?g.i+(g.pick!=null||g.done?1:0):0;$('car').style.left=`calc(3% + (94% - clamp(150px,27vw,240px) - 30px) * ${Math.min(10,g?g.good:0)/10})`;return p};
+
+function game(){
+ car();const P=$('panel');
+ if(!g){const n=left();P.innerHTML=`<h2>10 questions pour atteindre l'arrivée</h2><p>Chaque bonne réponse fait avancer le car et rapporte 6 à 10 étoiles. Plus tu réponds vite, plus tu gagnes. <b>${f(S.cost)} étoiles donnent 1 jeton, soit ${cfa(VALUE)}</b>, dans la limite du budget.</p><div class="row"><b>${pl(S.stars,'étoile')} · ${pl(n,'partie')} aujourd'hui</b><button class="go" id="start" ${n?'':'disabled'}>${n?'Démarrer':'Reviens demain'}</button></div>`;if(n)$('start').onclick=start;return}
+ if(g.done){P.innerHTML=`<h2>${g.good} bonne${g.good>1?'s':''} réponse${g.good>1?'s':''} sur 10</h2><p>Tu gagnes <b>${pl(g.won,'étoile')}</b>. Ton total est de ${pl(S.stars,'étoile')}${S.stars>=S.cost?' : tu peux demander un jeton dans ton portefeuille.':`, encore ${f(S.cost-S.stars)} pour un jeton.`}</p><div class="row"><button class="go" id="again">Continuer</button></div>`;$('again').onclick=()=>{g=null;game()};return}
+ const q=g.qs[g.i];
+ P.innerHTML=`<div class="row"><b>Question ${g.i+1} sur 10</b><b>${pl(g.won,'étoile')}</b></div><div class="bar"><i id="tb"></i></div><h2>${q.t}</h2><div class="ans">${q.a.map((a,i)=>`<button data-i="${i}" ${g.pick!=null?'disabled':''} class="${g.pick!=null?(a===q.ok?'ok':i===g.pick?'ko':''):''}">${a}</button>`).join('')}</div><div class="row"><p class="msg" role="status">${g.pick==null?'':g.pick<0?'Temps écoulé. Réponse : '+q.ok:q.a[g.pick]===q.ok?'Bonne réponse, +'+g.last+' étoiles':'Raté. Réponse : '+q.ok}</p>${g.pick!=null?`<button class="go" id="next">${g.i<9?'Question suivante':'Voir le résultat'}</button>`:''}</div>`;
+ tick();
+ P.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>answer(+b.dataset.i));
+ if(g.pick!=null){$('next').onclick=next;$('next').focus({preventScroll:true})}
+}
+function tick(){if($('tb'))$('tb').style.width=Math.max(0,g.t/TIME*100)+'%'}
+function run(){clearInterval(timer);let last=Date.now();timer=setInterval(()=>{if(!g||g.done||g.pick!=null)return clearInterval(timer);const n=Date.now();g.t-=(n-last)/1000;last=n;tick();if(g.t<=0)answer(-1)},100)}
+function start(){if(!left())return game();S.played++;save();g={i:0,t:TIME,good:0,won:0,last:0,pick:null,done:false,qs:mix(Q).slice(0,10).map(([t,...a])=>({t,ok:a[0],a:mix(a)}))};game();run()}
+function answer(i){if(!g||g.done||g.pick!=null)return;g.pick=i;const q=g.qs[g.i];if(i>=0&&q.a[i]===q.ok){g.last=5+Math.min(5,Math.max(1,Math.ceil(g.t/3)));g.won+=g.last;g.good++}game()}
+function next(){if(g.i<9){g.i++;g.pick=null;g.t=TIME;game();run()}else{g.done=true;S.stars+=g.won;save();game();wallet()}}
+
+const line=r=>`<b>${cfa(r.n*VALUE)}</b> via ${r.op} · ${r.tel} · ${r.at}`;
+function wallet(){
+ $('w-tok').textContent=f(S.tokens);$('w-val').textContent='Valeur : '+cfa(S.tokens*VALUE)+' (1 jeton = '+cfa(VALUE)+')';
+ $('w-bar').style.width=Math.min(100,S.stars/S.cost*100)+'%';$('w-star').textContent=`${f(S.stars)} étoiles sur ${f(S.cost)} pour le prochain jeton`;
+ $('convert').disabled=S.stars<S.cost;
+ $('hist').innerHTML=S.reqs.map(r=>`<li>${line(r)}<br>${{wait:'En attente de validation',ok:'Validé (simulation)',no:'Refusé, jetons rendus'}[r.st]}</li>`).join('')||'<li>Aucun retrait pour le moment.</li>';
+ const used=S.issued*VALUE,rest=Math.max(0,S.budget-used);
+ $('a-left').textContent=cfa(rest);$('a-txt').textContent=`restants sur ${cfa(S.budget)}. ${pl(S.issued,'jeton')} déjà attribué${S.issued>1?'s':''}, encore ${f(Math.floor(rest/VALUE))} possible${rest/VALUE>=2?'s':''}.`;
+ $('a-bar').style.width=(S.budget?Math.min(100,used/S.budget*100):100)+'%';
+ const w=S.reqs.filter(r=>r.st==='wait');
+ $('reqs').innerHTML=w.map(r=>`<li class="row"><span>${line(r)}</span><span class="row"><button class="go" data-ok="${r.id}">Valider</button><button data-no="${r.id}">Refuser</button></span></li>`).join('')||'<li>Aucune demande en attente.</li>';
+ save();
+}
+$('reqs').onclick=e=>{const d=e.target.dataset,id=+(d.ok||d.no),r=S.reqs.find(r=>r.id===id&&r.st==='wait');if(!r)return;r.st=d.ok?'ok':'no';if(d.no)S.tokens+=r.n;wallet()};
+$('convert').onclick=()=>{if(S.stars<S.cost)return;if((S.issued+1)*VALUE>S.budget){$('m-conv').textContent='Budget épuisé. Tes étoiles sont conservées.';return}S.stars-=S.cost;S.tokens++;S.issued++;$('m-conv').textContent='1 jeton ajouté.';wallet()};
+$('wd').onsubmit=e=>{e.preventDefault();const op=$('op').value,n=Number($('nb').value),t=$('tel').value.replace(/\D/g,'').replace(/^(00)?221(?=\d{9}$)/,''),m=$('m-wd');
+ if(!/^7[05678]\d{7}$/.test(t))return m.textContent='Entre un numéro mobile sénégalais à 9 chiffres.';
+ if(op==='Orange Money'&&!/^7[78]/.test(t))return m.textContent='Orange Money demande un numéro en 77 ou 78.';
+ if(!Number.isInteger(n)||n<1)return m.textContent='Choisis au moins 1 jeton.';
+ if(n>S.tokens)return m.textContent=`Tu as ${pl(S.tokens,'jeton')}.`;
+ S.tokens-=n;S.reqs.unshift({id:S.next++,op,n,st:'wait',tel:t.slice(0,2)+' ••• •• '+t.slice(-2),at:new Date().toLocaleString('fr-FR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})});$('tel').value='';$('nb').value=1;m.textContent='Demande envoyée à l\'admin (simulation).';wallet()};
+const cfg=()=>{for(const k of['budget','cost','max'])$('c-'+k).value=S[k]};
+$('cfg').onsubmit=e=>{e.preventDefault();const v={budget:+$('c-budget').value,cost:+$('c-cost').value,max:+$('c-max').value};if(!Object.values(v).every(Number.isInteger)||v.budget<0||v.cost<10||v.max<1)return $('m-cfg').textContent='Vérifie les valeurs.';Object.assign(S,v);$('m-cfg').textContent='Règles enregistrées.';wallet();if(!g)game()};
+$('reset').onclick=()=>{S=fresh();g=null;clearInterval(timer);cfg();wallet();game();$('m-conv').textContent=$('m-wd').textContent='';$('m-cfg').textContent='Démo remise à zéro.'};
+const V=['jouer','portefeuille','admin'],route=()=>{const h=V.includes(location.hash.slice(1))?location.hash.slice(1):'jouer';V.forEach(v=>$('v-'+v).hidden=v!==h);document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+h?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))};
+addEventListener('hashchange',route);
+const F=['op','tel','nb','c-budget','c-cost','c-max'];
+const boot=d=>{if(d?.S){S=d.S;g=d.g}cfg();F.forEach((k,i)=>{if(d?.v)$(k).value=d.v[i]});route();wallet();game();if(g&&!g.done&&g.pick==null)run()};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({S,g,v:F.map(k=>$(k).value)}));
+hot?.ready?hot.ready(boot):boot(hot?.data);
+}</script></body></html>
