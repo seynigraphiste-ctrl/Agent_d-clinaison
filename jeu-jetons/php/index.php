@@ -171,7 +171,7 @@ function route(string $k): never {
       $right = !$late && is_int($in('pick')) && ($x['a'][$in('pick')] ?? null) === $x['ok'];
       $done = $g['i'] + 1 >= N; $good = $g['good'] + (int)$right;
       $star = $done && $good === N && !starred($u); // une étoile par jour au plus, pour un sans-faute
-      q('UPDATE jr_games SET i=i+1, asked=NULL, good=?, done=? WHERE id=?', $good, (int)$done, $g['id']);
+      q('UPDATE jr_games SET i=i+1, asked=NULL, good=?, done=?, qs=? WHERE id=?', $good, (int)$done, $done ? '' : $g['qs'], $g['id']); // partie finie : questions effacées pour gagner de la place
       if ($star) book($u, 'partie', 1, 0, $g['id']);
       return ['ok' => $x['ok'], 'right' => $right, 'late' => $late, 'done' => $done, 'good' => $good, 'star' => $star, 'me' => state($u)]; }); })(),
     'POST /api/spin' => (function () { $u = user(); return tx(function () use ($u) {
