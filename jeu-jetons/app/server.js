@@ -60,7 +60,7 @@ function limit(key, max, ms) {
 }
 setInterval(() => { const n = Date.now(); try { run('DELETE FROM hits WHERE fin<?', n); run('DELETE FROM codes WHERE exp<?', n); run('DELETE FROM sessions WHERE exp<?', n); } catch (e) { console.error(e); } }, +E.CLEAN_MS || 6e5).unref();
 
-const phoneOf = v => { const t = String(v ?? '').replace(/\D/g, '').replace(/^(00)?221(?=\d{9}$)/, ''); return /^7[05678]\d{7}$/.test(t) ? t : bad('Entre un numéro mobile sénégalais à 9 chiffres.'); };
+const phoneOf = v => { const t = String(v ?? '').replace(/\D/g, '').replace(/^(00)?221(?=\d{9}$)/, ''); return /^7[015678]\d{7}$/.test(t) ? t : bad('Entre un numéro mobile sénégalais à 9 chiffres.'); };
 async function sms(phone, text) {
   if (DEV) return console.log(`[SMS test] ${phone} : ${text}`);
   // À adapter au format de ton fournisseur SMS.
@@ -168,7 +168,7 @@ const api = {
     book(u.id, 'jeton', -c.cost, 1); return state(u.id); }); },
   'POST /api/withdraw': (req, b) => { const u = user(req), n = int(b.n, 1, 1000); return tx(() => {
     if (!['Wave', 'Orange Money'].includes(b.op)) bad('Choisis Wave ou Orange Money.');
-    if (b.op === 'Orange Money' && !/^7[78]/.test(u.phone)) bad('Orange Money demande un compte en 77 ou 78.');
+    if (b.op === 'Orange Money' && !/^7[178]/.test(u.phone)) bad('Orange Money demande un numéro Orange : 77, 78 ou 71.');
     if (one('SELECT tokens FROM users WHERE id=?', u.id).tokens < n) bad("Tu n'as pas assez de jetons.");
     const id = run('INSERT INTO withdrawals(user_id,op,n,created) VALUES(?,?,?,?)', u.id, b.op, n, Date.now()).lastInsertRowid;
     book(u.id, 'retrait', 0, -n, id); return state(u.id); }); },

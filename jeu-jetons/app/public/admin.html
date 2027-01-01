@@ -15,8 +15,9 @@
 <div class="card"><h2>Meilleurs joueurs</h2><ul id="users"></ul></div>
 <form class="card" id="sf" hidden><h2>SMS et ouverture</h2><p id="s-etat"></p>
 <label>Numéros d'essai, séparés par une virgule<input id="s-num" required></label>
-<label>Clé Orange (« Authorization header »)<input id="s-cle" type="password" autocomplete="off"></label>
-<label>Nom d'expéditeur accepté par Orange (facultatif)<input id="s-nom" maxlength="11"></label>
+<label>ID client Orange<input id="s-id" autocomplete="off"></label>
+<label>Secret du client Orange<input id="s-cle" type="password" autocomplete="off"></label>
+<label>Nom d'expéditeur accepté par Orange<input id="s-nom" maxlength="11"></label>
 <div class="row"><button class="go">Enregistrer</button><button type="button" id="s-test">Envoyer un SMS d'essai</button></div>
 <p class="msg" id="m-s" role="status"></p>
 <label class="check"><input type="checkbox" id="s-ok"> J'ai l'accord juridique, l'argent des gains est disponible et les questions sont relues.</label>
