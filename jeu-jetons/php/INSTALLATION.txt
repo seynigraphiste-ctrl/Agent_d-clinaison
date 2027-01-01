@@ -1,0 +1,32 @@
+JETON RAPIDE : INSTALLATION SUR OVH
+
+1. BASE DE DONNEES
+   Espace client OVH > Web Cloud > Hebergements > ton hebergement > Bases de donnees.
+   Cree une base MySQL. Note le serveur, le nom, l'utilisateur et le mot de passe.
+
+2. PHP
+   Meme page > Informations generales > Version PHP : choisis 8.1 ou plus recent.
+   Attention : ce reglage concerne tout le site, verifie ensuite qu'il marche toujours.
+
+3. CONFIGURATION
+   Sur ton ordinateur, dans Jetonrapide\prive, copie config.exemple.php
+   sous le nom config.php, ouvre-le avec le Bloc-notes et remplis :
+   - les 4 lignes db_
+   - admin_mot_de_passe (12 caracteres au minimum)
+   - numeros_essai (ton numero)
+
+4. ENVOI
+   Dans FileZilla, glisse le dossier Jetonrapide entier dans /home/iconecl/www
+   Verifie que le fichier .htaccess est bien parti avec le reste.
+
+5. ESSAI
+   Jeu   : https://iconecreation.com/Jetonrapide/
+   Admin : https://iconecreation.com/Jetonrapide/admin
+   Demande un code dans le jeu : il s'affiche dans l'admin.
+   Verifie que https://iconecreation.com/Jetonrapide/prive/questions.json est refuse (403).
+
+6. OUVERTURE AU PUBLIC
+   Remplis les 4 lignes sms_ avec un compte SMS OVH : tout le monde peut alors jouer.
+   Ne le fais qu'apres l'accord juridique et avec le budget des gains disponible.
+
+Mise a jour : renvoie les fichiers sans remplacer prive/config.php.

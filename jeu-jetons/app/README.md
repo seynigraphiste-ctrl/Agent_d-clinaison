@@ -1,5 +1,7 @@
 # Jeton Rapide
 
+Version Node.js, pour un VPS ou cPanel. **Pour l'hébergement web OVH, utilise `../jeton-rapide-ovh.zip`** (version PHP + MySQL du dossier `../php`, même interface).
+
 Jeu de quiz gratuit. 1 jeton = 50 000 FCFA. Budget de départ : 500 000 FCFA, 5 étoiles par jeton, 1 étoile par partie sans faute (une par jour au maximum), 3 parties par jour. Les retraits Wave et Orange Money sont payés à la main par l'admin.
 
 ## Essayer sur un ordinateur
