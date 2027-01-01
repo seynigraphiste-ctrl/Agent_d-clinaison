@@ -90,7 +90,7 @@ function addq(array $x): int { return q('INSERT IGNORE INTO jr_questions VALUES(
 function now(): int { return (int)(microtime(true) * 1000); }
 function day(): string { return gmdate('Y-m-d'); } // Dakar est à l'heure UTC
 function since(): int { return intdiv(now(), DAY) * DAY; }
-function cfg(): array { $c = array_column(all("SELECT k,v FROM jr_settings WHERE k<>'cle'"), 'v', 'k'); return array_map('intval', $c); }
+function cfg(): array { $c = array_column(all("SELECT k,v FROM jr_settings WHERE k<>'cle'"), 'v', 'k'); return array_map('intval', $c) + ['tours' => 1]; }
 function mac(string $s): string { static $k; $k ??= one("SELECT v FROM jr_settings WHERE k='cle'")['v']; return hash_hmac('sha256', $s, $k); }
 function issued(): int { return one("SELECT COUNT(*) n FROM jr_ledger WHERE kind='jeton'")['n']; }
 function book(int $u, string $kind, int $stars, int $tokens, ?int $ref = null): void {
@@ -165,7 +165,11 @@ function admin(): void { one('SELECT 1 FROM jr_sessions WHERE hash=? AND user_id
 function opened(int $u): ?array { return one('SELECT * FROM jr_games WHERE user_id=? AND done=0', $u); }
 function starred(int $u): bool { return (bool)one("SELECT 1 FROM jr_ledger WHERE user_id=? AND kind='partie' AND at>=?", $u, since()); }
 function plays(int $u): int { $x = one('SELECT extra, extra_day FROM jr_users WHERE id=?', $u); return max(0, cfg()['max'] + ($x['extra_day'] === day() ? $x['extra'] : 0) - one('SELECT COUNT(*) n FROM jr_games WHERE user_id=? AND day=?', $u, day())['n']); }
-function spin(int $u): string { return one("SELECT 1 FROM jr_ledger WHERE user_id=? AND kind='roue' AND at>=?", $u, since()) ? 'done' : (one('SELECT 1 FROM jr_games WHERE user_id=? AND day=? AND done=1', $u, day()) ? 'ready' : 'play'); }
+// Un tour de roue par partie terminée, dans la limite du réglage « tours ».
+function spin(int $u): string {
+  $n = one("SELECT COUNT(*) n FROM jr_ledger WHERE user_id=? AND kind='roue' AND at>=?", $u, since())['n']; if ($n >= cfg()['tours']) return 'done';
+  return one('SELECT COUNT(*) n FROM jr_games WHERE user_id=? AND day=? AND done=1', $u, day())['n'] > $n ? 'ready' : 'play';
+}
 function remaining(array $c): int { return max(0, intdiv($c['budget'], VALUE) - issued()); }
 // La bonne réponse n'est jamais envoyée avant que le joueur ait répondu.
 function view(array $g): array {
@@ -174,7 +178,7 @@ function view(array $g): array {
 }
 function state(int $id): array {
   $u = one('SELECT * FROM jr_users WHERE id=?', $id); $c = cfg(); $g = opened($id);
-  return ['phone' => $u['phone'], 'stars' => $u['stars'], 'tokens' => $u['tokens'], 'cost' => $c['cost'], 'value' => VALUE, 'plays' => plays($id), 'starred' => starred($id), 'bonus' => intdiv($u['bonus'], 1000), 'remaining' => remaining($c), 'spin' => spin($id), 'prizes' => PRIZES, 'game' => $g ? view($g) : null,
+  return ['phone' => $u['phone'], 'stars' => $u['stars'], 'tokens' => $u['tokens'], 'cost' => $c['cost'], 'value' => VALUE, 'plays' => plays($id), 'starred' => starred($id), 'bonus' => intdiv($u['bonus'], 1000), 'remaining' => remaining($c), 'spin' => spin($id), 'tours' => $c['tours'], 'prizes' => PRIZES, 'game' => $g ? view($g) : null,
     'withdrawals' => all('SELECT id,op,n,status,note,created FROM jr_withdrawals WHERE user_id=? ORDER BY id DESC LIMIT 50', $id)];
 }
 function dash(): array {
@@ -244,9 +248,9 @@ function route(string $k): never {
       if ($star) book($u, 'partie', 1, 0, $g['id']);
       return ['ok' => $x['ok'], 'right' => $right, 'late' => $late, 'done' => $done, 'good' => $good, 'star' => $star, 'me' => state($u)]; }); })(),
     'POST /api/spin' => (function () { $u = user(); return tx(function () use ($u) {
-      $s = spin($u); if ($s === 'done') bad("Tu as déjà tourné la roue aujourd'hui."); if ($s === 'play') bad("Termine d'abord une partie aujourd'hui.");
+      $s = spin($u); if ($s === 'done') bad("Tu as utilisé tous tes tours de roue d'aujourd'hui."); if ($s === 'play') bad("Termine d'abord une partie.");
       $i = random_int(0, count(PRIZES) - 1); [$n, $unit] = PRIZES[$i]; book($u, 'roue', 0, 0, $i);
-      if ($unit === 'sec') q('UPDATE jr_users SET bonus=? WHERE id=?', (int)$n * 1000, $u); else q('UPDATE jr_users SET extra=?, extra_day=? WHERE id=?', (int)$n, day(), $u);
+      if ($unit === 'sec') q('UPDATE jr_users SET bonus=GREATEST(bonus,?) WHERE id=?', (int)$n * 1000, $u); else q('UPDATE jr_users SET extra=IF(extra_day=?,extra,0)+?, extra_day=? WHERE id=?', day(), (int)$n, day(), $u);
       return ['k' => $i, 'me' => state($u)]; }); })(),
     'POST /api/convert' => (function () { $u = user(); return tx(function () use ($u) {
       $c = cfg(); if (one('SELECT stars FROM jr_users WHERE id=?', $u)['stars'] < $c['cost']) bad("Tu n'as pas encore assez d'étoiles.");
@@ -272,7 +276,7 @@ function route(string $k): never {
       q('UPDATE jr_withdrawals SET status=?, note=?, decided=? WHERE id=?', $paid ? 'paid' : 'refused', $note, now(), $id);
       if (!$paid) book($w['user_id'], 'remboursement', 0, $w['n'], $id);
       return dash(); }); })(),
-    'POST /api/admin/settings' => (function () use ($in) { admin(); $v = ['budget' => whole($in('budget'), 0, 1000000000), 'cost' => whole($in('cost'), 1, 10000000), 'max' => whole($in('max'), 1, 50)]; return tx(function () use ($v) { foreach ($v as $k => $x) q('UPDATE jr_settings SET v=? WHERE k=?', $x, $k); return dash(); }); })(),
+    'POST /api/admin/settings' => (function () use ($in) { admin(); $v = ['budget' => whole($in('budget'), 0, 1000000000), 'cost' => whole($in('cost'), 1, 10000000), 'max' => whole($in('max'), 1, 50), 'tours' => whole($in('tours') ?? cfg()['tours'], 1, 50)]; return tx(function () use ($v) { foreach ($v as $k => $x) q('INSERT INTO jr_settings VALUES(?,?) ON DUPLICATE KEY UPDATE v=VALUES(v)', $k, (string)$x); return dash(); }); })(),
     'POST /api/admin/sms' => (function () use ($in) {
       admin(); $l = is_array($in('numeros')) ? array_values(array_unique(array_map('phone', $in('numeros')))) : []; if (!$l || count($l) > 20) bad("Entre de 1 à 20 numéros d'essai.");
       $v = ['canal' => $in('canal') === 'sms' ? 'sms' : 'mail', 'numeros' => $l, 'nom' => is_string($in('nom')) ? trim($in('nom')) : '']; if (!preg_match('/^[A-Za-z0-9 ]{0,11}$/D', $v['nom'])) bad("Le nom d'expéditeur : 11 lettres ou chiffres au plus, sans accent.");

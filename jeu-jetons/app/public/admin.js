@@ -21,14 +21,14 @@ function draw() {
     $('s-canal').value = S.canal; canal(); $('s-num').value = S.numeros.join(', '); $('s-nom').value = S.nom; for (const k of ['s-id', 's-cle']) { $(k).value = ''; $(k).placeholder = S.pret ? 'Déjà enregistré. Laisse vide pour le garder.' : ''; }
     $('s-pub').textContent = S.ouvert ? 'Fermer au public' : 'Ouvrir au public'; $('s-ok').checked = false; $('s-ok').parentElement.hidden = S.ouvert;
   }
-  for (const k of ['budget', 'cost', 'max']) $('c-' + k).value = D[k];
+  for (const k of ['budget', 'cost', 'max', 'tours']) $('c-' + k).value = D[k] ?? 1; $('l-tours').hidden = !D.tours;
   $('qn').textContent = `Le jeu contient ${f(D.questions)} questions. Ajoutes-en régulièrement pour que les joueurs ne les apprennent pas par cœur.`;
 }
 $('lf').onsubmit = e => { e.preventDefault(); act(async () => { const d = await api('/login', { password: $('pw').value }); $('pw').value = ''; return d; }, '', 'm-l'); };
 $('out').onclick = async () => { await api('/logout', {}).catch(() => { }); show(false); };
 $('reqs').onclick = e => { const { w, p } = e.target.dataset; if (w) act(() => api('/withdrawal', { id: +w, paid: !!p, note: $('n' + w).value }), 'Retrait mis à jour.'); };
 $('users').onclick = e => { const { u, b } = e.target.dataset; if (u) act(() => api('/block', { id: +u, blocked: !!b }), 'Compte mis à jour.'); };
-$('cfg').onsubmit = e => { e.preventDefault(); act(() => api('/settings', { budget: +$('c-budget').value, cost: +$('c-cost').value, max: +$('c-max').value }), 'Règles enregistrées.'); };
+$('cfg').onsubmit = e => { e.preventDefault(); act(() => api('/settings', { budget: +$('c-budget').value, cost: +$('c-cost').value, max: +$('c-max').value, tours: +$('c-tours').value }), 'Règles enregistrées.'); };
 function canal() { const s = $('s-canal').value === 'sms'; $('s-sms').hidden = !s; $('s-mail').hidden = s; }
 $('s-canal').onchange = canal;
 $('s-tm').onclick = () => act(() => api('/mail-test', { mail: $('s-adr').value }), 'E-mail parti. Regarde ta boîte et les spams dans quelques minutes.', 'm-s');

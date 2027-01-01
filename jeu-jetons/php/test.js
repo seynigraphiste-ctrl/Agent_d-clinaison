@@ -48,6 +48,14 @@ test('parcours complet', async () => {
 });
 // Faux serveur Orange : config.php d'essai doit contenir 'orange_url' => 'http://127.0.0.1:9911'.
 // MAILS : fichier où le faux sendmail du serveur d'essai ajoute chaque message.
+test('tours de roue réglables', async () => {
+  sql("UPDATE jr_hits SET n=0; UPDATE jr_users SET blocked=0, extra=0, bonus=10000; UPDATE jr_ledger SET at=0; UPDATE jr_games SET day='2000-01-01'"); const a = client(); await a('admin/login', { password: 'motdepasse-test' });
+  A.equal((await a('admin')).tours, 1); A.equal((await a('admin/settings', { budget: 600000, cost: 5, max: 4, tours: 0 })).s, 400); A.equal((await a('admin/settings', { budget: 600000, cost: 5, max: 4, tours: 2 })).tours, 2); A.equal((await a('admin/settings', { budget: 600000, cost: 5, max: 4 })).tours, 2);
+  let c; for (let i = 0; !c; i++) { sql('UPDATE jr_hits SET n=0'); c = await join('771234567'); }
+  const fin = () => sql("INSERT INTO jr_games(user_id,day,qs,time,done) SELECT id,UTC_DATE(),'',15000,1 FROM jr_users WHERE phone='771234567'");
+  A.equal((await c('spin', {})).s, 400); fin(); A.deepEqual((await Promise.all([c('spin', {}), c('spin', {})])).map(r => r.s).sort(), [200, 400], 'un tour par partie');
+  A.equal((await c('me')).spin, 'play'); fin(); A.equal((await c('spin', {})).s, 200); fin(); const m = await c('me'); A.equal(m.spin, 'done'); A.equal(m.bonus, 10); A.equal((await c('spin', {})).s, 400);
+});
 test('code par e-mail', async () => {
   const fs = require('node:fs'), last = () => { const t = fs.readFileSync(process.env.MAILS, 'utf8'), m = t.slice(t.lastIndexOf('To: ')); return [m, Buffer.from(m.split(/\r?\n\r?\n/)[1], 'base64').toString()]; };
   sql("UPDATE jr_hits SET n=0; UPDATE jr_users SET email=NULL, blocked=0 WHERE phone='771234567'"); const x = client(), y = client(), P = { phone: '771234567' };
