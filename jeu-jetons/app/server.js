@@ -121,7 +121,7 @@ const api = {
     limit('sms-ip:' + ip, 10, 36e5); limit('sms-min:' + phone, 1, 6e4); limit('sms-day:' + phone, 5, DAY); limit('sms-all', 500, DAY);
     const code = String(C.randomInt(1e6)).padStart(6, '0');
     run('INSERT OR REPLACE INTO codes VALUES(?,?,?,0,?)', phone, mac(phone + code), Date.now() + 6e5, TESTERS.length ? code : null);
-    if (TESTERS.length) return { ok: true };
+    if (TESTERS.length) return { ok: true, essai: true };
     try { await sms(phone, `Jeton Rapide : ton code est ${code}. Ne le partage avec personne.`); } catch (e) { console.error(e.message); bad("Le SMS n'a pas pu être envoyé. Réessaie plus tard.", 502); }
     return { ok: true };
   },

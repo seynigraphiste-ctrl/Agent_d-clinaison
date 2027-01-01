@@ -14,10 +14,10 @@ async function act(msg, fn) { if (busy) return; busy = true; try { await fn(); }
 const M = '<p class="msg" id="m" role="status"></p>';
 
 function login(step) {
-  $('panel').innerHTML = step ? `<form class="stack" id="lf"><h2>Entre ton code</h2><p>Un SMS a été envoyé au ${esc(tel)}.</p><label>Code à 6 chiffres<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><div class="row"><button class="go">Jouer</button><button type="button" id="back">Changer de numéro</button></div>${M}</form>`
+  $('panel').innerHTML = step ? `<form class="stack" id="lf"><h2>Entre ton code</h2><p>${step === 'essai' ? "Version d'essai : aucun SMS n'est envoyé. Le code s'affiche dans la page admin." : `Un SMS a été envoyé au ${esc(tel)}.`}</p><label>Code à 6 chiffres<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><div class="row"><button class="go">Jouer</button><button type="button" id="back">Changer de numéro</button></div>${M}</form>`
     : `<form class="stack" id="lf"><h2>Fais 10 sur 10, gagne une étoile</h2><p>${pl(rules.cost, 'étoile')} donnent 1 jeton, soit <b>${cfa(rules.value)}</b>. Jeu gratuit. Jetons encore disponibles : <b>${f(rules.remaining)}</b>.</p><label>Ton numéro de téléphone<input id="tel" type="tel" autocomplete="tel" maxlength="17" placeholder="77 123 45 67" required></label><label class="check"><input id="adult" type="checkbox" required><span>J'ai 18 ans ou plus et j'accepte le règlement du jeu.</span></label><div><button class="go">Recevoir mon code</button></div>${M}</form>`;
   if (step) $('back').onclick = () => login(0); else $('tel').value = tel;
-  $('lf').onsubmit = e => { e.preventDefault(); act('m', async () => { if (step) { me = await api('login', { phone: tel, code: $('code').value }); draw(); } else { tel = $('tel').value; await api('code', { phone: tel, adult: $('adult').checked }); login(1); $('code').focus(); } }); };
+  $('lf').onsubmit = e => { e.preventDefault(); act('m', async () => { if (step) { me = await api('login', { phone: tel, code: $('code').value }); draw(); } else { tel = $('tel').value; const r = await api('code', { phone: tel, adult: $('adult').checked }); login(r.essai ? 'essai' : 1); $('code').focus(); } }); };
 }
 function game() {
   clearInterval(timer);

@@ -157,7 +157,7 @@ function route(string $k): never {
       $code = sprintf('%06d', random_int(0, 999999));
       q('REPLACE INTO jr_codes VALUES(?,?,?,0,?)', $p, mac($p . $code), now() + 600000, SMS ? null : $code);
       if (SMS) sms($p, "Jeton Rapide : ton code est $code. Ne le partage avec personne.");
-      return ['ok' => true];
+      return ['ok' => true, 'essai' => !SMS];
     })(),
     'POST /api/login' => (function () use ($in, $ip) {
       $p = phone($in('phone')); limit("code-ip:$ip", 40, 3600000);
