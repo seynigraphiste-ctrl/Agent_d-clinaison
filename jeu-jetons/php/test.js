@@ -3,7 +3,7 @@
 const test = require('node:test'), A = require('node:assert/strict'), { execSync } = require('node:child_process');
 const Q = Object.fromEntries(require('../app/questions.json').map(q => [q[0], q[1]])), U = process.env.BASE_URL;
 const sql = s => execSync(process.env.MYSQL + ' -N', { input: s }).toString().trim();
-const client = () => { let ck = ''; return async (u, b, h = {}) => { const r = await fetch(U + '/api/' + u, { method: b ? 'POST' : 'GET', headers: { 'content-type': 'application/json', cookie: ck, ...h }, body: b && JSON.stringify(b) }); const c = r.headers.get('set-cookie'); if (c) { A.match(c, /path=\/Jetonrapide; secure; HttpOnly; SameSite=Strict/i); ck = c.split(';')[0]; } return { s: r.status, ...await r.json() }; }; };
+const client = () => { let ck = ''; return async (u, b, h = {}) => { if (['code', 'login'].includes(u) && !('mail' in b)) b = { ...b, mail: `j${b.phone}@exemple.sn` }; const r = await fetch(U + '/api/' + u, { method: b ? 'POST' : 'GET', headers: { 'content-type': 'application/json', cookie: ck, ...h }, body: b && JSON.stringify(b) }); const c = r.headers.get('set-cookie'); if (c) { A.match(c, /path=\/Jetonrapide; secure; HttpOnly; SameSite=Strict/i); ck = c.split(';')[0]; } return { s: r.status, ...await r.json() }; }; };
 const join = async phone => { const c = client(); A.equal((await c('code', { phone, adult: true })).s, 200); const code = sql(`SELECT plain FROM jr_codes WHERE phone='${phone}'`); A.equal((await c('login', { phone, code: code === '000000' ? '111111' : '000000' })).s, 400); const two = await Promise.all([c('login', { phone, code }), client()('login', { phone, code })]); A.deepEqual(two.map(r => r.s).sort(), [200, 400], 'un code sert une seule fois'); return two[0].s === 200 ? c : null; };
 test('fichiers privés et pages', async () => {
   for (const f of ['prive/config.php', 'prive/questions.json', 'prive/config.exemple.php', 'prive/index.html', 'prive/reglages.json']) A.equal((await fetch(U + '/' + f)).status, 403, f);
@@ -47,6 +47,21 @@ test('parcours complet', async () => {
   await a('admin/logout', {}); A.equal((await a('admin')).s, 401);
 });
 // Faux serveur Orange : config.php d'essai doit contenir 'orange_url' => 'http://127.0.0.1:9911'.
+// MAILS : fichier où le faux sendmail du serveur d'essai ajoute chaque message.
+test('code par e-mail', async () => {
+  const fs = require('node:fs'), last = () => { const t = fs.readFileSync(process.env.MAILS, 'utf8'), m = t.slice(t.lastIndexOf('To: ')); return [m, Buffer.from(m.split(/\r?\n\r?\n/)[1], 'base64').toString()]; };
+  sql("UPDATE jr_hits SET n=0; UPDATE jr_users SET email=NULL, blocked=0 WHERE phone='771234567'"); const x = client(), y = client(), P = { phone: '771234567' };
+  for (const mail of ['', 'a', 'a+1@gmail.com', 'a@b.sn\nBcc: c@d.sn', 'a@b.sn,c@d.sn', null]) A.equal((await x('code', { ...P, mail, adult: true })).s, 400);
+  const r = await x('code', { ...P, mail: 'Awa.Diop@Gmail.com', adult: true }); A.deepEqual([r.par, r.essai], ['mail', false]);
+  const [m, txt] = last(); A.match(m, /^To: awadiop@gmail\.com/); A.match(m, /From: Jeton Rapide <no-reply@localhost>/); const code = txt.match(/\d{6}/)[0];
+  A.equal((await x('login', { ...P, mail: 'autre@exemple.sn', code })).s, 400); A.equal((await x('login', { ...P, mail: 'awadiop@gmail.com', code })).s, 200);
+  sql('UPDATE jr_hits SET n=0'); A.equal((await y('code', { ...P, mail: 'voleur@exemple.sn', adult: true })).s, 409, 'numéro lié');
+  const a = client(); await a('admin/login', { password: 'motdepasse-test' }); await a('admin/sms', { numeros: ['771234567', '761234567'], nom: '' });
+  A.equal((await y('code', { phone: '761234567', mail: 'a.wadiop@googlemail.com', adult: true })).s, 409, 'adresse liée');
+  A.equal((await y('admin/mail-test', { mail: 'a@b.sn' })).s, 401); A.equal((await a('admin/mail-test', { mail: 'a@b.sn' })).s, 200); A.match(last()[0], /^To: a@b\.sn/);
+  A.equal((await a('admin/ouvrir', { ouvert: true })).sms.ouvert, true); sql("UPDATE jr_hits SET n=0; UPDATE jr_users SET email=NULL WHERE phone='771234567'"); A.equal((await y('code', { ...P, mail: 'voleur@exemple.sn', adult: true })).s, 409, 'ancien compte protégé');
+  await a('admin/ouvrir', { ouvert: false }); sql("UPDATE jr_users SET email='j771234567@exemple.sn' WHERE phone='771234567'"); await a('admin/sms', { numeros: ['771234567'], nom: '' });
+});
 test('SMS Orange et ouverture', async () => {
   const got = []; let fail = false;
   const srv = require('node:http').createServer(async (q, r) => { let b = ''; for await (const x of q) b += x; got.push([q.url, q.headers.authorization, b]); const t = q.url.includes('token'); r.writeHead(t ? (q.headers.authorization === 'Basic ' + cle ? 200 : 401) : fail ? 403 : 201); r.end(JSON.stringify(t ? { access_token: 'T' } : fail ? { requestError: { policyException: { text: 'Solde', variables: ['epuise'] } } } : {})); });
@@ -54,10 +69,9 @@ test('SMS Orange et ouverture', async () => {
   try {
     sql('UPDATE jr_hits SET n=0'); const a = client(), x = client(); await a('admin/login', { password: 'motdepasse-test' });
     for (const u of ['admin/sms', 'admin/sms-test', 'admin/ouvrir']) A.equal((await x(u, { ouvert: true })).s, 401);
-    A.equal((await a('admin/ouvrir', { ouvert: true })).s, 400, 'pas de SMS, pas d’ouverture');
     A.equal((await a('admin/sms', { numeros: ['771234567'], id: 'identifiant-essai', secret: '', nom: '' })).s, 400); A.equal((await a('admin/sms', { numeros: [], id: 'identifiant-essai', secret: 'secret-essai' })).s, 400); A.equal((await a('admin/sms', { numeros: ['771234567'], nom: 'é' })).s, 400);
-    A.equal((await a('admin/sms', { numeros: ['711234567'], id: 'identifiant-essai', secret: 'secret-essai', nom: '' })).s, 200); A.equal((await a('admin/sms-test', {})).s, 400, 'nom obligatoire'); A.equal((await a('admin/ouvrir', { ouvert: true })).s, 400);
-    let d = await a('admin/sms', { numeros: ['771234567', '76 726 62 62'], id: 'identifiant-essai', secret: ' secret-essai ', nom: 'JetonRapide' }); A.equal(d.s, 200); A.deepEqual(d.sms, { pret: true, nom: 'JetonRapide', numeros: ['771234567', '767266262'], ouvert: false }); A.ok(!/secret-essai/.test(JSON.stringify(d)) && !JSON.stringify(d).includes(cle));
+    A.equal((await a('admin/sms', { numeros: ['711234567'], id: 'identifiant-essai', secret: 'secret-essai', nom: '' })).s, 200); A.equal((await a('admin/sms-test', {})).s, 400, 'nom obligatoire'); A.equal((await a('admin/sms', { canal: 'sms', numeros: ['711234567'], nom: '' })).s, 400);
+    let d = await a('admin/sms', { numeros: ['771234567', '76 726 62 62'], canal: 'sms', id: 'identifiant-essai', secret: ' secret-essai ', nom: 'JetonRapide' }); A.equal(d.s, 200); A.deepEqual(d.sms, { canal: 'sms', pret: true, nom: 'JetonRapide', numeros: ['771234567', '767266262'], ouvert: false }); A.ok(!/secret-essai/.test(JSON.stringify(d)) && !JSON.stringify(d).includes(cle));
     A.equal((await a('admin/sms-test', {})).s, 200); A.equal((await x('code', { phone: '781112233', adult: true })).s, 403, 'SMS branchés, jeu toujours fermé');
     got.length = 0; A.equal((await x('code', { phone: '767266262', adult: true })).essai, false); const m = JSON.parse(got[1][2]).outboundSMSMessageRequest;
     A.equal(got[1][0], '/smsmessaging/v1/outbound/tel%3A%2B2210000/requests'); A.equal(got[1][1], 'Bearer T'); A.equal(m.address, 'tel:+221767266262'); A.equal(m.senderName, 'JetonRapide');
@@ -65,6 +79,6 @@ test('SMS Orange et ouverture', async () => {
     fail = true; d = await a('admin/sms-test', {}); A.equal(d.s, 502); A.match(d.error, /403.*Solde epuise/); sql('UPDATE jr_hits SET n=0'); A.equal((await x('code', { phone: '767266262', adult: true })).essai, true, 'essai : code visible dans l’admin');
     A.equal((await a('admin/ouvrir', { ouvert: true })).sms.ouvert, true); A.equal((await x('code', { phone: '781112233', adult: true })).s, 502); fail = false; sql('UPDATE jr_hits SET n=0');
     A.equal((await x('code', { phone: '781112233', adult: true })).s, 200); A.equal(sql("SELECT plain IS NULL FROM jr_codes WHERE phone='781112233'"), '1', 'ouvert : aucun code en clair'); A.equal((await a('admin')).codes, null);
-    A.equal((await a('admin/sms', { numeros: ['771234567'], id: '', secret: '', nom: 'JetonRapide' })).sms.pret, true); A.equal((await a('admin/ouvrir', { ouvert: false })).sms.ouvert, false); A.equal((await x('code', { phone: '761112233', adult: true })).s, 403);
+    A.equal((await a('admin/sms', { canal: 'sms', numeros: ['771234567'], id: '', secret: '', nom: 'JetonRapide' })).sms.pret, true); A.equal((await a('admin/ouvrir', { ouvert: false })).sms.ouvert, false); A.equal((await x('code', { phone: '761112233', adult: true })).s, 403);
   } finally { srv.close(); }
 });

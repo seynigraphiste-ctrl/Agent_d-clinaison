@@ -34,12 +34,17 @@ try {
   // reglages.json est écrit par la page admin : clé Orange, numéros d'essai, ouverture au public.
   $RG = reglages();
   define('SMS', !empty($RG['cle']) && !empty($RG['nom']) ? 'orange' : (!empty($CF['sms_compte']) && !empty($CF['sms_utilisateur']) && !empty($CF['sms_mot_de_passe']) && !empty($CF['sms_expediteur']) ? 'ovh' : ''));
-  define('OUVERT', SMS !== '' && ($RG['ouvert'] ?? false) === true);
+  define('CANAL', ($RG['canal'] ?? 'mail') === 'sms' ? 'sms' : 'mail');
+  define('OUVERT', (CANAL === 'mail' || SMS !== '') && ($RG['ouvert'] ?? false) === true);
   $TESTERS = $RG['numeros'] ?? array_map(fn($p) => substr(preg_replace('/\D/', '', (string)$p), -9), $CF['numeros_essai'] ?? []);
   try { $db = new PDO("mysql:host={$CF['db_serveur']};dbname={$CF['db_nom']};charset=utf8mb4", $CF['db_utilisateur'], $CF['db_mot_de_passe'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false, PDO::MYSQL_ATTR_FOUND_ROWS => true]); }
   catch (PDOException $e) { error_log('Jeton Rapide : base inaccessible, code ' . $e->getCode()); bad('Installation : connexion à la base de données impossible. Vérifie les lignes db_ de config.php.', 503); }
   unset($CF['db_mot_de_passe']);
-  try { one('SELECT 1 FROM jr_settings'); } catch (PDOException $e) { if ($e->getCode() !== '42S02') throw $e; install(); }
+  try { one('SELECT email FROM jr_users LIMIT 1'); } catch (PDOException $e) {
+    if ($e->getCode() === '42S02') install();
+    elseif ($e->getCode() === '42S22') { try { $db->exec('ALTER TABLE jr_users ADD email VARCHAR(100) UNIQUE'); } catch (PDOException $x) { if ($x->errorInfo[1] !== 1060) throw $x; } } // base d'avant les e-mails
+    else throw $e;
+  }
   route($_SERVER['REQUEST_METHOD'] . ' ' . $url);
 } catch (Bad $e) { json($e->getCode(), ['error' => $e->getMessage()]); }
 catch (Throwable $e) { error_log('Jeton Rapide : ' . get_class($e) . ' ' . $e->getMessage() . ' ligne ' . $e->getLine()); json(500, ['error' => 'Erreur du serveur. Réessaie.']); }
@@ -66,7 +71,7 @@ function installer(): never {
 function install(): void {
   global $db;
   foreach ([
-    'jr_users(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, phone CHAR(9) NOT NULL UNIQUE, stars INT UNSIGNED NOT NULL DEFAULT 0, tokens INT UNSIGNED NOT NULL DEFAULT 0, blocked TINYINT NOT NULL DEFAULT 0, extra INT NOT NULL DEFAULT 0, extra_day CHAR(10), bonus INT NOT NULL DEFAULT 0, created BIGINT NOT NULL)',
+    'jr_users(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, phone CHAR(9) NOT NULL UNIQUE, stars INT UNSIGNED NOT NULL DEFAULT 0, tokens INT UNSIGNED NOT NULL DEFAULT 0, blocked TINYINT NOT NULL DEFAULT 0, extra INT NOT NULL DEFAULT 0, extra_day CHAR(10), bonus INT NOT NULL DEFAULT 0, created BIGINT NOT NULL, email VARCHAR(100) UNIQUE)',
     'jr_codes(phone CHAR(9) PRIMARY KEY, hash CHAR(64) NOT NULL, exp BIGINT NOT NULL, tries INT NOT NULL, plain CHAR(6))',
     'jr_sessions(hash CHAR(64) PRIMARY KEY, user_id INT UNSIGNED, exp BIGINT NOT NULL)',
     'jr_hits(k VARCHAR(100) PRIMARY KEY, n INT NOT NULL, fin BIGINT NOT NULL)',
@@ -99,6 +104,21 @@ function limit(string $k, int $max, int $ms): void {
   if (one('SELECT n FROM jr_hits WHERE k=?', $k)['n'] > $max) bad('Trop de tentatives. Réessaie plus tard.', 429);
 }
 function phone($v): string { $t = preg_replace('/^(00)?221(?=\d{9}$)/', '', preg_replace('/\D/', '', is_string($v) ? $v : '')); return preg_match('/^7[015678]\d{7}$/D', $t) ? $t : bad('Entre un numéro mobile sénégalais à 9 chiffres.'); }
+// Une seule écriture par boîte (Gmail ignore les points), pour limiter les comptes en double.
+function email($v): string {
+  $m = is_string($v) ? strtolower(trim($v)) : ''; if (strlen($m) > 100 || !preg_match('/^[a-z0-9_][a-z0-9._-]*@([a-z0-9-]+\.)+[a-z]{2,}$/D', $m) || !filter_var($m, FILTER_VALIDATE_EMAIL)) bad('Entre une adresse e-mail valide, sans le signe +.');
+  [$n, $d] = explode('@', $m); return in_array($d, ['gmail.com', 'googlemail.com'], true) ? str_replace('.', '', $n) . '@gmail.com' : $m;
+}
+// Un numéro et une adresse vont ensemble : l'un ne sert pas avec un autre.
+function lien(string $p, string $m): void {
+  $u = one('SELECT email FROM jr_users WHERE phone=?', $p);
+  if ($u && $u['email'] !== $m && ($u['email'] !== null || OUVERT)) bad('Ce numéro est déjà lié à une autre adresse e-mail.', 409);
+  if (one('SELECT 1 FROM jr_users WHERE email=? AND phone<>?', $m, $p)) bad('Cette adresse e-mail est déjà utilisée avec un autre numéro.', 409);
+}
+function courriel(string $to, string $sujet, string $texte): bool {
+  $d = preg_replace('/^www\./', '', strtolower($_SERVER['SERVER_NAME'] ?? '')); if (!preg_match('/^[a-z0-9.-]+$/D', $d)) return false;
+  return mail($to, $sujet, chunk_split(base64_encode($texte)), ['From' => "Jeton Rapide <no-reply@$d>", 'MIME-Version' => '1.0', 'Content-Type' => 'text/plain; charset=UTF-8', 'Content-Transfer-Encoding' => 'base64']);
+}
 function whole($v, int $min, int $max): int { return is_int($v) && $v >= $min && $v <= $max ? $v : bad('Valeur incorrecte.'); }
 function text($v, int $max): string { $t = is_string($v) ? trim($v) : ''; return $t !== '' && mb_strlen($t) <= $max ? $t : bad('Texte manquant ou trop long.'); }
 function reglages(): array { $f = __DIR__ . '/prive/reglages.json'; return is_file($f) ? json_decode(file_get_contents($f), true, 5, JSON_THROW_ON_ERROR) : []; }
@@ -159,9 +179,9 @@ function state(int $id): array {
 }
 function dash(): array {
   global $TESTERS, $RG;
-  return cfg() + ['ip' => $_SERVER['REMOTE_ADDR'], 'sms' => ['pret' => !empty($RG['cle']), 'nom' => $RG['nom'] ?? '', 'numeros' => $TESTERS, 'ouvert' => $RG['ouvert'] ?? false], 'codes' => empty($RG['ouvert']) ? all('SELECT phone, plain code FROM jr_codes WHERE plain IS NOT NULL AND exp>?', now()) : null, 'value' => VALUE, 'issued' => issued(), 'questions' => one('SELECT COUNT(*) n FROM jr_questions')['n'],
-    'withdrawals' => all("SELECT w.*, u.phone, u.blocked, u.created joined, (SELECT COUNT(*) FROM jr_games g WHERE g.user_id=u.id) games FROM jr_withdrawals w JOIN jr_users u ON u.id=w.user_id ORDER BY w.status='wait' DESC, w.id DESC LIMIT 200"),
-    'users' => array_map(fn($u) => ['good' => (int)$u['good'], 'asked' => (int)$u['asked']] + $u, all('SELECT u.id,u.phone,u.stars,u.tokens,u.blocked,COUNT(g.id) games,COALESCE(SUM(g.good),0) good,COALESCE(SUM(g.i),0) asked FROM jr_users u LEFT JOIN jr_games g ON g.user_id=u.id GROUP BY u.id ORDER BY u.tokens DESC, u.stars DESC LIMIT 50'))];
+  return cfg() + ['ip' => $_SERVER['REMOTE_ADDR'], 'sms' => ['canal' => $RG['canal'] ?? 'mail', 'pret' => !empty($RG['cle']), 'nom' => $RG['nom'] ?? '', 'numeros' => $TESTERS, 'ouvert' => $RG['ouvert'] ?? false], 'codes' => empty($RG['ouvert']) ? all('SELECT phone, plain code FROM jr_codes WHERE plain IS NOT NULL AND exp>?', now()) : null, 'value' => VALUE, 'issued' => issued(), 'questions' => one('SELECT COUNT(*) n FROM jr_questions')['n'],
+    'withdrawals' => all("SELECT w.*, u.phone, u.email, u.blocked, u.created joined, (SELECT COUNT(*) FROM jr_games g WHERE g.user_id=u.id) games FROM jr_withdrawals w JOIN jr_users u ON u.id=w.user_id ORDER BY w.status='wait' DESC, w.id DESC LIMIT 200"),
+    'users' => array_map(fn($u) => ['good' => (int)$u['good'], 'asked' => (int)$u['asked']] + $u, all('SELECT u.id,u.phone,u.email,u.stars,u.tokens,u.blocked,COUNT(g.id) games,COALESCE(SUM(g.good),0) good,COALESCE(SUM(g.i),0) asked FROM jr_users u LEFT JOIN jr_games g ON g.user_id=u.id GROUP BY u.id ORDER BY u.tokens DESC, u.stars DESC LIMIT 50'))];
 }
 function ask(int $u): array { $g = opened($u) ?? bad('Aucune partie en cours.', 409); if (!$g['asked']) q('UPDATE jr_games SET asked=? WHERE id=?', now(), $g['id']); return state($u); }
 
@@ -176,24 +196,30 @@ function route(string $k): never {
   }
   $in = fn(string $x) => $b[$x] ?? null;
   json(200, match ($k) {
-    'GET /api/rules' => (function () { $c = cfg(); return $c + ['value' => VALUE, 'remaining' => remaining($c)]; })(),
+    'GET /api/rules' => (function () { $c = cfg(); return $c + ['mail' => true, 'value' => VALUE, 'remaining' => remaining($c)]; })(),
     'POST /api/code' => (function () use ($in, $ip, $TESTERS) {
-      $p = phone($in('phone')); if ($in('adult') !== true) bad('Tu dois avoir 18 ans et accepter le règlement.');
+      $p = phone($in('phone')); $m = email($in('mail')); if ($in('adult') !== true) bad('Tu dois avoir 18 ans et accepter le règlement.');
       if (!OUVERT && !in_array($p, $TESTERS, true)) bad("Le jeu n'est pas encore ouvert au public.", 403);
-      limit("sms-ip:$ip", 10, 3600000); limit("sms-min:$p", 1, 60000); limit("sms-day:$p", 5, DAY); limit('sms-all', 500, DAY);
+      limit("sms-ip:$ip", 10, 3600000); lien($p, $m);
+      limit("sms-min:$p", 1, 60000); limit("sms-day:$p", 5, DAY); limit("mail-min:$m", 1, 60000); limit("mail-day:$m", 5, DAY); limit('sms-heure', 100, 3600000); limit('sms-all', 500, DAY);
       $code = sprintf('%06d', random_int(0, 999999));
-      q('REPLACE INTO jr_codes VALUES(?,?,?,0,?)', $p, mac($p . $code), now() + 600000, OUVERT ? null : $code);
-      // Pendant l'essai, si le SMS ne part pas, le code reste visible dans l'admin.
+      q('REPLACE INTO jr_codes VALUES(?,?,?,0,?)', $p, mac("$p|$m|$code"), now() + 900000, OUVERT ? null : $code);
+      // Pendant l'essai, si l'envoi échoue, le code reste visible dans l'admin.
+      if (CANAL === 'mail') {
+        $parti = courriel($m, "$code : ton code Jeton Rapide", "Bonjour,\n\nTon code Jeton Rapide est : $code\n\nIl est valable 15 minutes. Ne le partage avec personne.\nSi tu n'as rien demandé, ignore ce message.\n");
+        if (!$parti) { error_log('Jeton Rapide : e-mail refusé par le serveur'); if (OUVERT) bad("L'e-mail n'a pas pu être envoyé. Réessaie plus tard.", 502); }
+        return ['ok' => true, 'par' => 'mail', 'essai' => !$parti];
+      }
       $parti = SMS !== ''; if ($parti) try { sms($p, "Jeton Rapide : ton code est $code. Ne le partage avec personne."); } catch (Bad $e) { if (OUVERT) throw $e; $parti = false; }
-      return ['ok' => true, 'essai' => !$parti];
+      return ['ok' => true, 'par' => 'sms', 'essai' => !$parti];
     })(),
     'POST /api/login' => (function () use ($in, $ip) {
-      $p = phone($in('phone')); limit("code-ip:$ip", 40, 3600000);
+      $p = phone($in('phone')); $m = email($in('mail')); limit("code-ip:$ip", 40, 3600000);
       if (!q('UPDATE jr_codes SET tries=tries+1 WHERE phone=? AND tries<5 AND exp>?', $p, now())->rowCount()) bad('Code expiré. Demande un nouveau code.');
-      $h = mac($p . trim((string)(is_string($in('code')) ? $in('code') : '')));
+      $h = mac("$p|$m|" . (is_string($in('code')) ? trim($in('code')) : ''));
       if (!hash_equals(one('SELECT hash FROM jr_codes WHERE phone=?', $p)['hash'], $h)) bad('Code incorrect.');
       if (!q('UPDATE jr_codes SET exp=0 WHERE phone=? AND hash=? AND exp>0', $p, $h)->rowCount()) bad('Code expiré. Demande un nouveau code.');
-      q('INSERT IGNORE INTO jr_users(phone,created) VALUES(?,?)', $p, now());
+      tx(function () use ($p, $m) { lien($p, $m); q('INSERT INTO jr_users(phone,email,created) VALUES(?,?,?) ON DUPLICATE KEY UPDATE email=VALUES(email)', $p, $m, now()); });
       $u = one('SELECT id, blocked FROM jr_users WHERE phone=?', $p); if ($u['blocked']) bad('Ce compte est suspendu.', 403);
       session($u['id']); return state($u['id']);
     })(),
@@ -249,16 +275,21 @@ function route(string $k): never {
     'POST /api/admin/settings' => (function () use ($in) { admin(); $v = ['budget' => whole($in('budget'), 0, 1000000000), 'cost' => whole($in('cost'), 1, 10000000), 'max' => whole($in('max'), 1, 50)]; return tx(function () use ($v) { foreach ($v as $k => $x) q('UPDATE jr_settings SET v=? WHERE k=?', $x, $k); return dash(); }); })(),
     'POST /api/admin/sms' => (function () use ($in) {
       admin(); $l = is_array($in('numeros')) ? array_values(array_unique(array_map('phone', $in('numeros')))) : []; if (!$l || count($l) > 20) bad("Entre de 1 à 20 numéros d'essai.");
-      $v = ['numeros' => $l, 'nom' => is_string($in('nom')) ? trim($in('nom')) : '']; if (!preg_match('/^[A-Za-z0-9 ]{0,11}$/D', $v['nom'])) bad("Le nom d'expéditeur : 11 lettres ou chiffres au plus, sans accent.");
+      $v = ['canal' => $in('canal') === 'sms' ? 'sms' : 'mail', 'numeros' => $l, 'nom' => is_string($in('nom')) ? trim($in('nom')) : '']; if (!preg_match('/^[A-Za-z0-9 ]{0,11}$/D', $v['nom'])) bad("Le nom d'expéditeur : 11 lettres ou chiffres au plus, sans accent.");
       $id = is_string($in('id')) ? trim($in('id')) : ''; $sec = is_string($in('secret')) ? trim($in('secret')) : ''; // vides : on garde ceux déjà enregistrés
       if ($id . $sec !== '') { foreach ([$id, $sec] as $x) if (!preg_match('/^[A-Za-z0-9_-]{8,128}$/D', $x)) bad("Colle l'ID client et le secret du client, copiés depuis la console Orange."); $v['cle'] = base64_encode("$id:$sec"); }
+      if ($v['canal'] === 'sms' && ($v['nom'] === '' || empty($v['cle']) && empty(reglages()['cle']))) bad("Pour les SMS, il faut l'ID client, le secret et le nom d'expéditeur.");
       regler($v); return dash();
     })(),
     'POST /api/admin/sms-test' => (function () {
       global $TESTERS; admin(); limit('sms-test', 10, DAY); if (SMS !== 'orange') bad("Enregistre d'abord l'ID client, le secret et le nom d'expéditeur.");
       if ($e = orange($TESTERS[0], 'Jeton Rapide : les SMS fonctionnent.')) bad($e, 502); return dash();
     })(),
-    'POST /api/admin/ouvrir' => (function () use ($in) { admin(); $o = $in('ouvert') === true; if ($o && SMS === '') bad("Branche d'abord les SMS."); regler(['ouvert' => $o]); return dash(); })(),
+    'POST /api/admin/mail-test' => (function () use ($in) {
+      admin(); $m = email($in('mail')); limit('mail-test', 10, DAY);
+      if (!courriel($m, 'Jeton Rapide : essai', "Les e-mails de Jeton Rapide fonctionnent.\n")) bad("Le serveur refuse d'envoyer l'e-mail.", 502); return dash();
+    })(),
+    'POST /api/admin/ouvrir' => (function () use ($in) { admin(); $o = $in('ouvert') === true; if ($o && CANAL === 'sms' && SMS === '') bad("Branche d'abord les SMS."); regler(['ouvert' => $o]); return dash(); })(),
     'POST /api/admin/block' => (function () use ($in) { admin(); q('UPDATE jr_users SET blocked=? WHERE id=?', $in('blocked') === true ? 1 : 0, whole($in('id'), 1, PHP_INT_MAX)); return dash(); })(),
     'POST /api/admin/question' => (function () use ($in) {
       admin(); $a = is_array($in('a')) && count($in('a')) === 4 ? array_map(fn($x) => text($x, 80), array_values($in('a'))) : bad('Il faut 4 réponses.');
