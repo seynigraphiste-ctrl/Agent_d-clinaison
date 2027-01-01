@@ -22,7 +22,7 @@ CREATE INDEX IF NOT EXISTS games_user ON games(user_id, day);
 CREATE TABLE IF NOT EXISTS withdrawals(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), op TEXT NOT NULL, n INTEGER NOT NULL CHECK(n>0), status TEXT NOT NULL DEFAULT 'wait', note TEXT, created INTEGER NOT NULL, decided INTEGER);
 CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL, stars INTEGER NOT NULL, tokens INTEGER NOT NULL, ref INTEGER, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v INTEGER NOT NULL);
-INSERT OR IGNORE INTO settings VALUES('budget',500000),('cost',10000),('max',3);`);
+INSERT OR IGNORE INTO settings VALUES('budget',500000),('cost',5),('max',3);`);
 const one = (q, ...a) => db.prepare(q).get(...a), all = (q, ...a) => db.prepare(q).all(...a), run = (q, ...a) => db.prepare(q).run(...a);
 // Les nouvelles questions du fichier s'ajoutent à chaque démarrage, sans doublon.
 for (const q of JSON.parse(fs.readFileSync(path.join(__dirname, 'questions.json'), 'utf8'))) run('INSERT OR IGNORE INTO questions(data) VALUES(?)', JSON.stringify(q));
@@ -164,7 +164,7 @@ const api = {
     run('UPDATE withdrawals SET status=?, note=?, decided=? WHERE id=?', paid ? 'paid' : 'refused', note, Date.now(), id);
     if (!paid) book(w.user_id, 'remboursement', 0, w.n, id);
     return dash(); }); },
-  'POST /api/admin/settings': (req, b) => { admin(req); const v = { budget: int(b.budget, 0, 1e9), cost: int(b.cost, 10, 1e7), max: int(b.max, 1, 50) }; return tx(() => { for (const k in v) run('UPDATE settings SET v=? WHERE k=?', v[k], k); return dash(); }); },
+  'POST /api/admin/settings': (req, b) => { admin(req); const v = { budget: int(b.budget, 0, 1e9), cost: int(b.cost, 1, 1e7), max: int(b.max, 1, 50) }; return tx(() => { for (const k in v) run('UPDATE settings SET v=? WHERE k=?', v[k], k); return dash(); }); },
   'POST /api/admin/block': (req, b) => { admin(req); const id = int(b.id, 1, 1e15); run('UPDATE users SET blocked=? WHERE id=?', b.blocked === true ? 1 : 0, id); return dash(); },
   'POST /api/admin/question': (req, b) => { admin(req); const a = Array.isArray(b.a) && b.a.length === 4 ? b.a.map(x => text(x, 80)) : bad('Il faut 4 réponses.'); if (new Set(a).size < 4) bad('Les 4 réponses doivent être différentes.'); if (!run('INSERT OR IGNORE INTO questions(data) VALUES(?)', JSON.stringify([text(b.t, 200), ...a])).changes) bad('Cette question existe déjà.'); return dash(); },
 };

@@ -1,6 +1,6 @@
 # Jeton Rapide
 
-Jeu de quiz gratuit. 1 jeton = 50 000 FCFA. Budget de départ : 500 000 FCFA, 10 000 étoiles par jeton, 3 parties par jour. Les retraits Wave et Orange Money sont payés à la main par l'admin.
+Jeu de quiz gratuit. 1 jeton = 50 000 FCFA. Budget de départ : 500 000 FCFA, 5 étoiles par jeton (à ce tarif, une seule bonne réponse suffit pour un jeton et une partie parfaite épuise le budget), 3 parties par jour. Les retraits Wave et Orange Money sont payés à la main par l'admin.
 
 ## Essayer sur un ordinateur
 

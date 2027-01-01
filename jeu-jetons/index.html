@@ -69,7 +69,7 @@ ul{list-style:none;margin:0;padding:0}li{padding:12px 0;border-top:2px solid #d3
 
 <section id="v-admin"><main class="stack"><div class="card blue"><h2>Budget des gains</h2><div class="big" id="a-left"></div><p id="a-txt"></p><div class="bar"><i id="a-bar"></i></div></div>
 <div class="card"><h2>Retraits à valider</h2><ul id="reqs"></ul></div>
-<form class="card" id="cfg"><h2>Règles du jeu</h2><div class="two"><label>Budget total (FCFA)<input id="c-budget" type="number" min="0" step="50000"></label><label>Étoiles pour 1 jeton<input id="c-cost" type="number" min="10" step="10"></label><label>Parties par jour<input id="c-max" type="number" min="1" step="1"></label></div><div class="row"><button class="go">Enregistrer</button><button type="button" id="reset">Remettre la démo à zéro</button></div><p class="msg" id="m-cfg" role="status"></p></form>
+<form class="card" id="cfg"><h2>Règles du jeu</h2><div class="two"><label>Budget total (FCFA)<input id="c-budget" type="number" min="0" step="50000"></label><label>Étoiles pour 1 jeton<input id="c-cost" type="number" min="1" step="1"></label><label>Parties par jour<input id="c-max" type="number" min="1" step="1"></label></div><div class="row"><button class="go">Enregistrer</button><button type="button" id="reset">Remettre la démo à zéro</button></div><p class="msg" id="m-cfg" role="status"></p></form>
 <p>Dans la vraie application, cet espace sera protégé par un mot de passe et les calculs se feront sur un serveur.</p></main></section>
 
 <script>{
@@ -89,9 +89,9 @@ function tourneRoue(el, k, nb) {
 const LOTS=[5,20,10,50,5,30,10,100];let spins=false;
 const $=i=>document.getElementById(i),f=n=>n.toLocaleString('fr-FR'),cfa=n=>f(n)+' FCFA',pl=(n,w)=>f(n)+' '+w+(n>1?'s':'');
 const today=()=>new Date().toLocaleDateString('fr-CA');
-const fresh=()=>({stars:430,tokens:0,issued:0,budget:500000,cost:500,max:3,day:today(),played:0,reqs:[],next:1});
+const fresh=()=>({v:2,stars:0,tokens:0,issued:0,budget:500000,cost:5,max:3,day:today(),played:0,reqs:[],next:1});
 let S=fresh(),g=null,timer;
-try{const o=JSON.parse(localStorage.getItem(KEY));if(o)S={...S,...o}}catch{}
+try{const o=JSON.parse(localStorage.getItem(KEY));if(o?.v===2)S={...S,...o}}catch{}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
 const mix=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const left=()=>{if(S.day!==today()){S.day=today();S.played=0}return Math.max(0,S.max-S.played)};
@@ -138,12 +138,12 @@ $('wd').onsubmit=e=>{e.preventDefault();const op=$('op').value,n=Number($('nb').
  if(n>S.tokens)return m.textContent=`Tu as ${pl(S.tokens,'jeton')}.`;
  S.tokens-=n;S.reqs.unshift({id:S.next++,op,n,st:'wait',tel:t.slice(0,2)+' ••• •• '+t.slice(-2),at:new Date().toLocaleString('fr-FR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})});$('tel').value='';$('nb').value=1;m.textContent='Demande envoyée à l\'admin (simulation).';wallet()};
 const cfg=()=>{for(const k of['budget','cost','max'])$('c-'+k).value=S[k]};
-$('cfg').onsubmit=e=>{e.preventDefault();const v={budget:+$('c-budget').value,cost:+$('c-cost').value,max:+$('c-max').value};if(!Object.values(v).every(Number.isInteger)||v.budget<0||v.cost<10||v.max<1)return $('m-cfg').textContent='Vérifie les valeurs.';Object.assign(S,v);$('m-cfg').textContent='Règles enregistrées.';wallet();if(!g)game()};
+$('cfg').onsubmit=e=>{e.preventDefault();const v={budget:+$('c-budget').value,cost:+$('c-cost').value,max:+$('c-max').value};if(!Object.values(v).every(Number.isInteger)||v.budget<0||v.cost<1||v.max<1)return $('m-cfg').textContent='Vérifie les valeurs.';Object.assign(S,v);$('m-cfg').textContent='Règles enregistrées.';wallet();if(!g)game()};
 $('reset').onclick=()=>{S=fresh();g=null;clearInterval(timer);cfg();wallet();game();$('m-conv').textContent=$('m-wd').textContent=$('m-spin').textContent='';$('m-cfg').textContent='Démo remise à zéro.'};
 const V=['jouer','roue-du-jour','portefeuille','admin'],route=()=>{const h=V.includes(location.hash.slice(1))?location.hash.slice(1):'jouer';V.forEach(v=>$(v==='roue-du-jour'?'v-roue':'v-'+v).hidden=v!==h);document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+h?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))};
 addEventListener('hashchange',route);
 const F=['op','tel','nb','c-budget','c-cost','c-max'];
-const boot=d=>{if(d?.S){S=d.S;g=d.g}cfg();F.forEach((k,i)=>{if(d?.v)$(k).value=d.v[i]});route();wallet();game();if(g&&!g.done&&g.pick==null)run()};
+const boot=d=>{if(d?.S?.v===2){S=d.S;g=d.g}cfg();F.forEach((k,i)=>{if(d?.v)$(k).value=d.v[i]});route();wallet();game();if(g&&!g.done&&g.pick==null)run()};
 const hot=window.claude?.hot;hot?.snapshot?.(()=>({S,g,v:F.map(k=>$(k).value)}));
 hot?.ready?hot.ready(boot):boot(hot?.data);
 }</script></body></html>

@@ -13,6 +13,7 @@ test('parcours complet', async t => {
   const join = async phone => { const c = client(); A.equal((await c('code', { phone, adult: true })).s, 200); const code = await until(new RegExp(phone + ' : .*?(\\d{6})')); A.equal((await c('login', { phone, code: code === '000000' ? '111111' : '000000' })).s, 400); A.equal((await c('login', { phone, code })).s, 200); A.equal((await c('login', { phone, code })).s, 400); return c; };
   const db = new DatabaseSync(DB); db.exec('PRAGMA busy_timeout=3000'); t.after(() => db.close());
 
+  A.equal(db.prepare("SELECT v FROM settings WHERE k='cost'").get().v, 5); db.exec("UPDATE settings SET v=10000 WHERE k='cost'");
   const x = client(); A.equal((await x('me')).s, 401); A.equal((await x('admin')).s, 401); A.equal((await x('code', { phone: '771234567' })).s, 400);
   const c = await join('771234567');
   A.equal((await c('code', { phone: '771234567', adult: true })).s, 429);
