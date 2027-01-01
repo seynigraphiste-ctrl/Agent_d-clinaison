@@ -21,17 +21,25 @@ test('parcours complet', async t => {
   A.equal((await c('start', {}, { 'sec-fetch-site': 'cross-site' })).s, 403);
 
   A.equal((await c('spin', {})).s, 400, 'roue fermée avant une partie');
-  let s = await c('start', {}); A.ok(!JSON.stringify(s).includes('"ok"'), 'réponse non divulguée');
-  for (let i = 0; i < 10; i++) {
-    const pick = s.game.a.indexOf(Q[s.game.q]);
-    if (i === 3) db.exec('UPDATE games SET asked=asked-20000 WHERE done=0');
-    const [r, dup] = await Promise.all([c('answer', { i, pick }), c('answer', { i, pick })]);
-    A.deepEqual([r.s, dup.s].sort(), [200, 409], 'double réponse refusée'); const v = r.s === 200 ? r : dup;
-    A.equal(v.right, i !== 3); if (i < 9) s = await c('next', {}); else { A.equal(v.won, 90); A.equal(v.me.stars, 90); }
-  }
+  const play = async late => {
+    let s = await c('start', {}), v; A.ok(!JSON.stringify(s).includes('"ok"'), 'réponse non divulguée');
+    for (let i = 0; i < 10; i++) {
+      const pick = s.game.a.indexOf(Q[s.game.q]);
+      if (i === late) db.exec('UPDATE games SET asked=asked-40000 WHERE done=0');
+      const two = await Promise.all([c('answer', { i, pick }), c('answer', { i, pick })]);
+      A.deepEqual(two.map(r => r.s).sort(), [200, 409], 'double réponse refusée'); v = two.find(r => r.s === 200);
+      A.equal(v.right, i !== late); if (i < 9) s = await c('next', {});
+    }
+    return v;
+  };
+  let v = await play(3); A.equal(v.good, 9); A.equal(v.star, false); A.equal(v.me.stars, 0);
   const sp = await Promise.all([1, 2, 3].map(() => c('spin', {}))); A.deepEqual(sp.map(r => r.s).sort(), [200, 400, 400], 'un seul tour par jour');
-  const won = sp.find(r => r.s === 200); A.equal(won.gain, won.me.prizes[won.k]); A.equal(won.me.stars, 90 + won.gain); A.equal(won.me.spin, 'done');
-  for (let k = 0; k < 2; k++) { await c('start', {}); db.exec('UPDATE games SET done=1'); }
+  const w1 = sp.find(r => r.s === 200), [n, unit] = w1.me.prizes[w1.k]; A.equal(w1.me.stars, 0, 'la roue ne donne pas d’étoile');
+  A.equal(w1.me.plays, 2 + (unit === 'sec' ? 0 : +n)); A.equal(w1.me.bonus, unit === 'sec' ? +n : 0);
+  v = await play(-1); A.equal(v.star, true); A.equal(v.me.stars, 1); A.equal(v.me.bonus, 0);
+  A.equal(db.prepare('SELECT time FROM games WHERE id=2').get().time, 15000 + w1.me.bonus * 1000);
+  v = await play(-1); A.equal(v.good, 10); A.equal(v.star, false, 'une étoile par jour'); A.equal(v.me.stars, 1);
+  for (let k = v.me.plays; k > 0; k--) { await c('start', {}); db.exec('UPDATE games SET done=1'); }
   A.equal((await c('start', {})).s, 400, 'limite quotidienne');
   A.equal((await c('convert', {})).s, 400, 'pas assez d’étoiles');
 

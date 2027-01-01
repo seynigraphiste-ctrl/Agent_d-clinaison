@@ -5,7 +5,8 @@ const { DatabaseSync } = require('node:sqlite');
 
 const E = process.env, DEV = E.DEV === '1';
 const VALUE = 50000, TIME = 15000, GRACE = 2000, N = 10, DAY = 864e5;
-const PRIZES = [5, 20, 10, 50, 5, 30, 10, 100]; // parts de la roue, en étoiles, à chances égales
+// Parts de la roue, à chances égales : des bonus de jeu, jamais d'étoiles ni d'argent.
+const PRIZES = [['+1', 'partie'], ['+3', 'sec'], ['+2', 'parties'], ['+5', 'sec'], ['+1', 'partie'], ['+3', 'sec'], ['+1', 'partie'], ['+10', 'sec']];
 const PW = E.ADMIN_PASSWORD || '';
 if (PW.length < 12) fail('ADMIN_PASSWORD doit contenir au moins 12 caractères.');
 if (!DEV && (!E.SMS_URL || !E.SMS_TOKEN)) fail('SMS_URL et SMS_TOKEN sont obligatoires (ou DEV=1 pour tester en local).');
@@ -13,11 +14,11 @@ function fail(m) { console.error(m); process.exit(1); }
 
 const db = new DatabaseSync(E.DB_FILE || path.join(__dirname, 'jeu.db'));
 db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, phone TEXT UNIQUE NOT NULL, stars INTEGER NOT NULL DEFAULT 0 CHECK(stars>=0), tokens INTEGER NOT NULL DEFAULT 0 CHECK(tokens>=0), blocked INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, phone TEXT UNIQUE NOT NULL, stars INTEGER NOT NULL DEFAULT 0 CHECK(stars>=0), tokens INTEGER NOT NULL DEFAULT 0 CHECK(tokens>=0), blocked INTEGER NOT NULL DEFAULT 0, extra INTEGER NOT NULL DEFAULT 0, extra_day TEXT, bonus INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS codes(phone TEXT PRIMARY KEY, hash TEXT, exp INTEGER, tries INTEGER, sent INTEGER);
 CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(id), exp INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS questions(id INTEGER PRIMARY KEY, data TEXT UNIQUE NOT NULL);
-CREATE TABLE IF NOT EXISTS games(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), day TEXT NOT NULL, qs TEXT NOT NULL, i INTEGER NOT NULL DEFAULT 0, asked INTEGER, good INTEGER NOT NULL DEFAULT 0, won INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS games(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), day TEXT NOT NULL, qs TEXT NOT NULL, i INTEGER NOT NULL DEFAULT 0, asked INTEGER, good INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS games_user ON games(user_id, day);
 CREATE TABLE IF NOT EXISTS withdrawals(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), op TEXT NOT NULL, n INTEGER NOT NULL CHECK(n>0), status TEXT NOT NULL DEFAULT 'wait', note TEXT, created INTEGER NOT NULL, decided INTEGER);
 CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL, stars INTEGER NOT NULL, tokens INTEGER NOT NULL, ref INTEGER, at INTEGER NOT NULL);
@@ -74,20 +75,23 @@ function user(req) {
 }
 function admin(req) { const t = token(req, 'adm'); if (!t || !one('SELECT 1 FROM sessions WHERE hash=? AND user_id IS NULL AND exp>?', sha(t), Date.now())) bad('Connexion admin requise.', 401); }
 
+const since = () => Math.floor(Date.now() / DAY) * DAY;
+const starred = u => !!one("SELECT 1 FROM ledger WHERE user_id=? AND kind='partie' AND at>=?", u, since());
+const plays = u => { const x = one('SELECT extra, extra_day FROM users WHERE id=?', u); return Math.max(0, cfg().max + (x.extra_day === day() ? x.extra : 0) - one('SELECT COUNT(*) n FROM games WHERE user_id=? AND day=?', u, day()).n); };
 // Un tour par jour, débloqué par une partie terminée le jour même.
-const spin = u => one("SELECT 1 FROM ledger WHERE user_id=? AND kind='roue' AND at>=?", u, Math.floor(Date.now() / DAY) * DAY) ? 'done' : one('SELECT 1 FROM games WHERE user_id=? AND day=? AND done=1', u, day()) ? 'ready' : 'play';
+const spin = u => one("SELECT 1 FROM ledger WHERE user_id=? AND kind='roue' AND at>=?", u, since()) ? 'done' : one('SELECT 1 FROM games WHERE user_id=? AND day=? AND done=1', u, day()) ? 'ready' : 'play';
 const open = u => one('SELECT * FROM games WHERE user_id=? AND done=0', u);
 // La bonne réponse n'est jamais envoyée avant que le joueur ait répondu.
 function view(g) {
-  const base = { i: g.i, n: N, good: g.good, won: g.won };
+  const base = { i: g.i, n: N, good: g.good };
   if (!g.asked) return { ...base, ready: true };
   const q = JSON.parse(g.qs)[g.i];
-  return { ...base, q: q.t, a: q.a, left: Math.max(0, g.asked + TIME - Date.now()), time: TIME };
+  return { ...base, q: q.t, a: q.a, left: Math.max(0, g.asked + g.time - Date.now()), time: g.time };
 }
 function state(id) {
   const u = one('SELECT * FROM users WHERE id=?', id), c = cfg(), g = open(id);
   return { phone: u.phone, stars: u.stars, tokens: u.tokens, cost: c.cost, value: VALUE,
-    plays: Math.max(0, c.max - one('SELECT COUNT(*) n FROM games WHERE user_id=? AND day=?', id, day()).n),
+    plays: plays(id), starred: starred(id), bonus: u.bonus / 1000,
     remaining: Math.max(0, Math.floor(c.budget / VALUE) - issued()),
     spin: spin(id), prizes: PRIZES, game: g ? view(g) : null,
     withdrawals: all('SELECT id,op,n,status,note,created FROM withdrawals WHERE user_id=? ORDER BY id DESC LIMIT 50', id) };
@@ -127,23 +131,27 @@ const api = {
   'GET /api/me': req => state(user(req).id),
   'POST /api/start': req => { const u = user(req); return tx(() => {
     if (!open(u.id)) {
-      if (one('SELECT COUNT(*) n FROM games WHERE user_id=? AND day=?', u.id, day()).n >= cfg().max) bad("Tu as joué toutes tes parties d'aujourd'hui.");
+      if (!plays(u.id)) bad("Tu as joué toutes tes parties d'aujourd'hui.");
       const qs = mix(all('SELECT data FROM questions')).slice(0, N).map(r => { const [t, ...a] = JSON.parse(r.data); return { t, ok: a[0], a: mix(a) }; });
-      run('INSERT INTO games(user_id,day,qs) VALUES(?,?,?)', u.id, day(), JSON.stringify(qs));
+      run('INSERT INTO games(user_id,day,qs,time) VALUES(?,?,?,?)', u.id, day(), JSON.stringify(qs), TIME + u.bonus);
+      run('UPDATE users SET bonus=0 WHERE id=?', u.id);
     }
     return ask(u.id); }); },
   'POST /api/next': req => { const u = user(req); return tx(() => ask(u.id)); },
   'POST /api/answer': (req, b) => { const u = user(req); return tx(() => {
     const g = open(u.id); if (!g || !g.asked || b.i !== g.i) bad('Cette question est déjà passée.', 409);
-    const q = JSON.parse(g.qs)[g.i], left = g.asked + TIME - Date.now();
+    const q = JSON.parse(g.qs)[g.i], left = g.asked + g.time - Date.now();
     const late = left < -GRACE, right = !late && Number.isInteger(b.pick) && q.a[b.pick] === q.ok;
-    const gain = right ? 5 + Math.min(5, Math.max(1, Math.ceil(left / 3000))) : 0, done = g.i + 1 >= N;
-    run('UPDATE games SET i=i+1, asked=NULL, good=good+?, won=won+?, done=? WHERE id=?', +right, gain, +done, g.id);
-    if (done && g.won + gain) book(u.id, 'partie', g.won + gain, 0, g.id);
-    return { ok: q.ok, right, late, gain, done, good: g.good + right, won: g.won + gain, me: state(u.id) }; }); },
+    const done = g.i + 1 >= N, good = g.good + right;
+    const star = done && good === N && !starred(u.id); // une étoile par jour au plus, pour un sans-faute
+    run('UPDATE games SET i=i+1, asked=NULL, good=?, done=? WHERE id=?', good, +done, g.id);
+    if (star) book(u.id, 'partie', 1, 0, g.id);
+    return { ok: q.ok, right, late, done, good, star, me: state(u.id) }; }); },
   'POST /api/spin': req => { const u = user(req); return tx(() => {
     const s = spin(u.id); if (s === 'done') bad('Tu as déjà tourné la roue aujourd\'hui.'); if (s === 'play') bad("Termine d'abord une partie aujourd'hui.");
-    const k = C.randomInt(PRIZES.length); book(u.id, 'roue', PRIZES[k], 0); return { k, gain: PRIZES[k], me: state(u.id) }; }); },
+    const k = C.randomInt(PRIZES.length), [n, unit] = PRIZES[k]; book(u.id, 'roue', 0, 0, k);
+    if (unit === 'sec') run('UPDATE users SET bonus=? WHERE id=?', n * 1000, u.id); else run('UPDATE users SET extra=?, extra_day=? WHERE id=?', +n, day(), u.id);
+    return { k, me: state(u.id) }; }); },
   'POST /api/convert': req => { const u = user(req); return tx(() => {
     const c = cfg(), x = one('SELECT stars FROM users WHERE id=?', u.id);
     if (x.stars < c.cost) bad("Tu n'as pas encore assez d'étoiles.");

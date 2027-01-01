@@ -2,7 +2,7 @@
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Jeton Rapide</title>
-<meta name="claude:search" content="Démo d'un jeu de quiz en français sur le Sénégal et l'Afrique. Le joueur répond à dix questions chronométrées, fait avancer un car rapide jaune et bleu, cumule des étoiles, les échange contre des jetons et simule un retrait mobile money. Une roue à tourner offre des étoiles une fois par jour. Inclut un portefeuille et un espace admin. Aucun argent réel.">
+<meta name="claude:search" content="Démo d'un jeu de quiz en français sur le Sénégal et l'Afrique. Le joueur répond à dix questions chronométrées, fait avancer un car rapide jaune et bleu, gagne une étoile par sans-faute, les échange contre des jetons et simule un retrait mobile money. Une roue à tourner offre des bonus de jeu une fois par jour. Inclut un portefeuille et un espace admin. Aucun argent réel.">
 <link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Nunito+Sans:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
 :root{--y:#ffc61c;--b:#123f9c;--d:#0a2560;--r:#d92b1c;--w:#fff}
@@ -61,7 +61,7 @@ ul{list-style:none;margin:0;padding:0}li{padding:12px 0;border-top:2px solid #d3
 </div>
 <main><div id="panel"></div></main></section>
 
-<section id="v-roue" hidden><main><div class="card"><h2>La roue du jour</h2><div id="roue"></div><p>Un tour gratuit par jour, après avoir terminé une partie. Chaque part a la même chance de sortir.</p><button class="go" id="spin">Tourner la roue</button><p class="msg" id="m-spin" role="status"></p></div></main></section>
+<section id="v-roue" hidden><main><div class="card"><h2>La roue du jour</h2><div id="roue"></div><p>Un tour gratuit par jour, après avoir terminé une partie. Tu gagnes des parties ou des secondes en plus, et chaque part a la même chance de sortir.</p><button class="go" id="spin">Tourner la roue</button><p class="msg" id="m-spin" role="status"></p></div></main></section>
 <section id="v-portefeuille"><main class="stack"><div class="two">
 <div class="card blue"><h2>Mes jetons</h2><div class="big" id="w-tok"></div><p id="w-val"></p><div class="bar"><i id="w-bar"></i></div><p id="w-star"></p><button id="convert">Échanger contre 1 jeton</button><p class="msg" id="m-conv" role="status"></p></div>
 <form class="card" id="wd"><h2>Retirer</h2><label>Service<select id="op"><option>Wave</option><option>Orange Money</option></select></label><label>Numéro de téléphone (fictif pour la démo)<input id="tel" inputmode="tel" maxlength="17" placeholder="77 555 01 23"></label><label>Nombre de jetons<input id="nb" type="number" min="1" step="1" value="1"></label><button class="go">Demander le retrait</button><p class="msg" id="m-wd" role="status"></p></form></div>
@@ -79,47 +79,48 @@ const Q=[["Quelle est la capitale du Sénégal ?","Dakar","Thiès","Saint-Louis"
 function dessineRoue(el, lots) {
   const c = ['#ffc61c', '#123f9c', '#ffffff', '#d92b1c'], t = ['#0a2560', '#ffffff', '#0a2560', '#ffffff'], a = 2 * Math.PI / lots.length;
   const p = (x, r) => (Math.sin(x) * r).toFixed(1) + ' ' + (-Math.cos(x) * r).toFixed(1);
-  el.innerHTML = `<svg viewBox="-110 -118 220 228" role="img" aria-label="Roue avec les lots ${lots.join(', ')} étoiles"><circle r="106" fill="#0a2560"/><g class="disque">${lots.map((n, i) => `<path d="M0 0L${p(i * a, 98)}A98 98 0 0 1 ${p((i + 1) * a, 98)}Z" fill="${c[i % 4]}" stroke="#0a2560" stroke-width="2"/><text transform="rotate(${(i + .5) * 360 / lots.length}) translate(0 -66)" text-anchor="middle" font-size="25" fill="${t[i % 4]}">${n}</text>`).join('')}</g><circle r="17" fill="#ffc61c" stroke="#0a2560" stroke-width="6"/><path d="M-13 -117h26L0 -86z" fill="#fff" stroke="#0a2560" stroke-width="4" stroke-linejoin="round"/></svg>`;
+  el.innerHTML = `<svg viewBox="-110 -118 220 228" role="img" aria-label="Roue avec les lots ${lots.map(l => l.join(' ')).join(', ')}"><circle r="106" fill="#0a2560"/><g class="disque">${lots.map((n, i) => `<path d="M0 0L${p(i * a, 98)}A98 98 0 0 1 ${p((i + 1) * a, 98)}Z" fill="${c[i % 4]}" stroke="#0a2560" stroke-width="2"/><text transform="rotate(${(i + .5) * 360 / lots.length}) translate(0 -66)" text-anchor="middle" font-size="25" fill="${t[i % 4]}">${n[0]}<tspan x="0" dy="14" font-size="11">${n[1]}</tspan></text>`).join('')}</g><circle r="17" fill="#ffc61c" stroke="#0a2560" stroke-width="6"/><path d="M-13 -117h26L0 -86z" fill="#fff" stroke="#0a2560" stroke-width="4" stroke-linejoin="round"/></svg>`;
 }
 function tourneRoue(el, k, nb) {
   const d = el.querySelector('.disque'), avant = Number(el.dataset.tour || 0), fin = (Math.floor(avant / 360) + 6) * 360 - (k + .5) * 360 / nb;
   el.dataset.tour = fin; d.style.transform = `rotate(${fin}deg)`;
   return new Promise(r => setTimeout(r, matchMedia('(prefers-reduced-motion:reduce)').matches ? 50 : 4200));
 }
-const LOTS=[5,20,10,50,5,30,10,100];let spins=false;
+function texteLot([n, u]) { return u === 'sec' ? `Bravo, ${n} secondes par question dans ta prochaine partie !` : `Bravo, ${n} ${u} à jouer aujourd'hui !`; }
+const LOTS=[['+1', 'partie'], ['+3', 'sec'], ['+2', 'parties'], ['+5', 'sec'], ['+1', 'partie'], ['+3', 'sec'], ['+1', 'partie'], ['+10', 'sec']];let spins=false;
 const $=i=>document.getElementById(i),f=n=>n.toLocaleString('fr-FR'),cfa=n=>f(n)+' FCFA',pl=(n,w)=>f(n)+' '+w+(n>1?'s':'');
 const today=()=>new Date().toLocaleDateString('fr-CA');
-const fresh=()=>({v:2,stars:0,tokens:0,issued:0,budget:500000,cost:5,max:3,day:today(),played:0,reqs:[],next:1});
+const fresh=()=>({v:3,stars:4,bonus:0,extra:0,tokens:0,issued:0,budget:500000,cost:5,max:3,day:today(),played:0,reqs:[],next:1});
 let S=fresh(),g=null,timer;
-try{const o=JSON.parse(localStorage.getItem(KEY));if(o?.v===2)S={...S,...o}}catch{}
+try{const o=JSON.parse(localStorage.getItem(KEY));if(o?.v===3)S={...S,...o}}catch{}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
 const mix=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-const left=()=>{if(S.day!==today()){S.day=today();S.played=0}return Math.max(0,S.max-S.played)};
+const left=()=>{if(S.day!==today()){S.day=today();S.played=S.extra=0}return Math.max(0,S.max+S.extra-S.played)};
 const car=()=>{const p=g?g.i+(g.pick!=null||g.done?1:0):0;$('car').style.left=`calc(3% + (94% - clamp(150px,27vw,240px) - 30px) * ${Math.min(10,g?g.good:0)/10})`;return p};
 
 function game(){
  car();const P=$('panel');
- if(!g){const n=left();P.innerHTML=`<h2>10 questions pour atteindre l'arrivée</h2><p>Chaque bonne réponse fait avancer le car et rapporte 6 à 10 étoiles. Plus tu réponds vite, plus tu gagnes. <b>${f(S.cost)} étoiles donnent 1 jeton, soit ${cfa(VALUE)}</b>, dans la limite du budget.</p><div class="row"><b>${pl(S.stars,'étoile')} · ${pl(n,'partie')} aujourd'hui</b><button class="go" id="start" ${n?'':'disabled'}>${n?'Démarrer':'Reviens demain'}</button></div>`;if(n)$('start').onclick=start;return}
- if(g.done){P.innerHTML=`<h2>${g.good} bonne${g.good>1?'s':''} réponse${g.good>1?'s':''} sur 10</h2><p>Tu gagnes <b>${pl(g.won,'étoile')}</b>. Ton total est de ${pl(S.stars,'étoile')}${S.stars>=S.cost?' : tu peux demander un jeton dans ton portefeuille.':`, encore ${f(S.cost-S.stars)} pour un jeton.`}</p><div class="row"><button class="go" id="again">Continuer</button></div>`;$('again').onclick=()=>{g=null;game()};return}
+ if(!g){const n=left();P.innerHTML=`<h2>10 questions pour atteindre l'arrivée</h2><p>Un sans-faute rapporte <b>1 étoile</b>, une par jour au maximum. Tu as ${TIME+S.bonus} secondes par question. <b>${pl(S.cost,'étoile')} donnent 1 jeton, soit ${cfa(VALUE)}</b>, dans la limite du budget.</p><div class="row"><b>${pl(S.stars,'étoile')} · ${pl(n,'partie')} aujourd'hui</b><button class="go" id="start" ${n?'':'disabled'}>${n?'Démarrer':'Reviens demain'}</button></div>`;if(n)$('start').onclick=start;return}
+ if(g.done){P.innerHTML=`<h2>${g.good} bonne${g.good>1?'s':''} réponse${g.good>1?'s':''} sur 10</h2><p>${g.won?'Sans-faute : tu gagnes <b>1 étoile</b>.':g.good===10?'Sans-faute, mais tu as déjà gagné ton étoile du jour.':'Il faut 10 sur 10 pour gagner une étoile.'} Ton total est de ${pl(S.stars,'étoile')}${S.stars>=S.cost?' : tu peux demander un jeton dans ton portefeuille.':`, encore ${f(S.cost-S.stars)} pour un jeton.`}</p><div class="row"><button class="go" id="again">Continuer</button></div>`;$('again').onclick=()=>{g=null;game()};return}
  const q=g.qs[g.i];
- P.innerHTML=`<div class="row"><b>Question ${g.i+1} sur 10</b><b>${pl(g.won,'étoile')}</b></div><div class="bar"><i id="tb"></i></div><h2>${q.t}</h2><div class="ans">${q.a.map((a,i)=>`<button data-i="${i}" ${g.pick!=null?'disabled':''} class="${g.pick!=null?(a===q.ok?'ok':i===g.pick?'ko':''):''}">${a}</button>`).join('')}</div><div class="row"><p class="msg" role="status">${g.pick==null?'':g.pick<0?'Temps écoulé. Réponse : '+q.ok:q.a[g.pick]===q.ok?'Bonne réponse, +'+g.last+' étoiles':'Raté. Réponse : '+q.ok}</p>${g.pick!=null?`<button class="go" id="next">${g.i<9?'Question suivante':'Voir le résultat'}</button>`:''}</div>`;
+ P.innerHTML=`<div class="row"><b>Question ${g.i+1} sur 10</b><b>${g.good} / 10</b></div><div class="bar"><i id="tb"></i></div><h2>${q.t}</h2><div class="ans">${q.a.map((a,i)=>`<button data-i="${i}" ${g.pick!=null?'disabled':''} class="${g.pick!=null?(a===q.ok?'ok':i===g.pick?'ko':''):''}">${a}</button>`).join('')}</div><div class="row"><p class="msg" role="status">${g.pick==null?'':g.pick<0?'Temps écoulé. Réponse : '+q.ok:q.a[g.pick]===q.ok?'Bonne réponse':'Raté. Réponse : '+q.ok}</p>${g.pick!=null?`<button class="go" id="next">${g.i<9?'Question suivante':'Voir le résultat'}</button>`:''}</div>`;
  tick();
  P.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>answer(+b.dataset.i));
  if(g.pick!=null){$('next').onclick=next;$('next').focus({preventScroll:true})}
 }
-function tick(){if($('tb'))$('tb').style.width=Math.max(0,g.t/TIME*100)+'%'}
+function tick(){if($('tb'))$('tb').style.width=Math.max(0,g.t/g.time*100)+'%'}
 function run(){clearInterval(timer);let last=Date.now();timer=setInterval(()=>{if(!g||g.done||g.pick!=null)return clearInterval(timer);const n=Date.now();g.t-=(n-last)/1000;last=n;tick();if(g.t<=0)answer(-1)},100)}
-function start(){if(!left())return game();S.played++;save();g={i:0,t:TIME,good:0,won:0,last:0,pick:null,done:false,qs:mix(Q).slice(0,10).map(([t,...a])=>({t,ok:a[0],a:mix(a)}))};game();run()}
-function answer(i){if(!g||g.done||g.pick!=null)return;g.pick=i;const q=g.qs[g.i];if(i>=0&&q.a[i]===q.ok){g.last=5+Math.min(5,Math.max(1,Math.ceil(g.t/3)));g.won+=g.last;g.good++}game()}
-function next(){if(g.i<9){g.i++;g.pick=null;g.t=TIME;game();run()}else{g.done=true;S.fin=today();S.stars+=g.won;save();game();wallet()}}
+function start(){if(!left())return game();S.played++;save();const time=TIME+S.bonus;S.bonus=0;save();g={i:0,t:time,time,good:0,won:0,pick:null,done:false,qs:mix(Q).slice(0,10).map(([t,...a])=>({t,ok:a[0],a:mix(a)}))};game();run()}
+function answer(i){if(!g||g.done||g.pick!=null)return;g.pick=i;const q=g.qs[g.i];if(i>=0&&q.a[i]===q.ok)g.good++;game()}
+function next(){if(g.i<9){g.i++;g.pick=null;g.t=g.time;game();run()}else{g.done=true;S.fin=today();if(g.good===10&&S.starDay!==today()){g.won=1;S.starDay=today()}S.stars+=g.won;save();game();wallet()}}
 
 const wheel=()=>{const t=today(),s=spins||S.spun===t?'Reviens demain':S.fin===t?'':'Termine d\'abord une partie';$('spin').disabled=!!s;$('spin').textContent=spins?'La roue tourne…':s||'Tourner la roue'};
-$('spin').onclick=async()=>{if(spins||S.spun===today()||S.fin!==today())return;const k=Math.floor(Math.random()*LOTS.length);S.spun=today();S.stars+=LOTS[k];save();spins=true;wheel();$('m-spin').textContent='';await tourneRoue($('roue'),k,LOTS.length);spins=false;$('m-spin').textContent=`Bravo, +${LOTS[k]} étoiles !`;wallet();if(!g)game()};
+$('spin').onclick=async()=>{if(spins||S.spun===today()||S.fin!==today())return;const k=Math.floor(Math.random()*LOTS.length);const[n,u]=LOTS[k];left();S.spun=today();if(u==='sec')S.bonus=+n;else S.extra=+n;save();spins=true;wheel();$('m-spin').textContent='';await tourneRoue($('roue'),k,LOTS.length);spins=false;$('m-spin').textContent=texteLot(LOTS[k]);wallet();if(!g)game()};
 dessineRoue($('roue'),LOTS);
 const line=r=>`<b>${cfa(r.n*VALUE)}</b> via ${r.op} · ${r.tel} · ${r.at}`;
 function wallet(){wheel();
  $('w-tok').textContent=f(S.tokens);$('w-val').textContent='Valeur : '+cfa(S.tokens*VALUE)+' (1 jeton = '+cfa(VALUE)+')';
- $('w-bar').style.width=Math.min(100,S.stars/S.cost*100)+'%';$('w-star').textContent=`${f(S.stars)} étoiles sur ${f(S.cost)} pour le prochain jeton`;
+ $('w-bar').style.width=Math.min(100,S.stars/S.cost*100)+'%';$('w-star').textContent=`${pl(S.stars,'étoile')} sur ${f(S.cost)} pour le prochain jeton`;
  $('convert').disabled=S.stars<S.cost;
  $('hist').innerHTML=S.reqs.map(r=>`<li>${line(r)}<br>${{wait:'En attente de validation',ok:'Validé (simulation)',no:'Refusé, jetons rendus'}[r.st]}</li>`).join('')||'<li>Aucun retrait pour le moment.</li>';
  const used=S.issued*VALUE,rest=Math.max(0,S.budget-used);
@@ -143,7 +144,7 @@ $('reset').onclick=()=>{S=fresh();g=null;clearInterval(timer);cfg();wallet();gam
 const V=['jouer','roue-du-jour','portefeuille','admin'],route=()=>{const h=V.includes(location.hash.slice(1))?location.hash.slice(1):'jouer';V.forEach(v=>$(v==='roue-du-jour'?'v-roue':'v-'+v).hidden=v!==h);document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+h?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))};
 addEventListener('hashchange',route);
 const F=['op','tel','nb','c-budget','c-cost','c-max'];
-const boot=d=>{if(d?.S?.v===2){S=d.S;g=d.g}cfg();F.forEach((k,i)=>{if(d?.v)$(k).value=d.v[i]});route();wallet();game();if(g&&!g.done&&g.pick==null)run()};
+const boot=d=>{if(d?.S?.v===3){S=d.S;g=d.g}cfg();F.forEach((k,i)=>{if(d?.v)$(k).value=d.v[i]});route();wallet();game();if(g&&!g.done&&g.pick==null)run()};
 const hot=window.claude?.hot;hot?.snapshot?.(()=>({S,g,v:F.map(k=>$(k).value)}));
 hot?.ready?hot.ready(boot):boot(hot?.data);
 }</script></body></html>
