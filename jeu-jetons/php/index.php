@@ -40,9 +40,9 @@ try {
   try { $db = new PDO("mysql:host={$CF['db_serveur']};dbname={$CF['db_nom']};charset=utf8mb4", $CF['db_utilisateur'], $CF['db_mot_de_passe'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false, PDO::MYSQL_ATTR_FOUND_ROWS => true]); }
   catch (PDOException $e) { error_log('Jeton Rapide : base inaccessible, code ' . $e->getCode()); bad('Installation : connexion à la base de données impossible. Vérifie les lignes db_ de config.php.', 503); }
   unset($CF['db_mot_de_passe']);
-  try { one('SELECT email FROM jr_users LIMIT 1'); } catch (PDOException $e) {
+  try { one('SELECT email, nom, pass FROM jr_users LIMIT 1'); } catch (PDOException $e) {
     if ($e->getCode() === '42S02') install();
-    elseif ($e->getCode() === '42S22') { try { $db->exec('ALTER TABLE jr_users ADD email VARCHAR(100) UNIQUE'); } catch (PDOException $x) { if ($x->errorInfo[1] !== 1060) throw $x; } } // base d'avant les e-mails
+    elseif ($e->getCode() === '42S22') foreach (['email VARCHAR(100) UNIQUE', 'nom VARCHAR(60)', 'pass VARCHAR(255)'] as $col) { try { $db->exec("ALTER TABLE jr_users ADD $col"); } catch (PDOException $x) { if ($x->errorInfo[1] !== 1060) throw $x; } } // base d'une ancienne version
     else throw $e;
   }
   route($_SERVER['REQUEST_METHOD'] . ' ' . $url);
@@ -71,7 +71,7 @@ function installer(): never {
 function install(): void {
   global $db;
   foreach ([
-    'jr_users(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, phone CHAR(9) NOT NULL UNIQUE, stars INT UNSIGNED NOT NULL DEFAULT 0, tokens INT UNSIGNED NOT NULL DEFAULT 0, blocked TINYINT NOT NULL DEFAULT 0, extra INT NOT NULL DEFAULT 0, extra_day CHAR(10), bonus INT NOT NULL DEFAULT 0, created BIGINT NOT NULL, email VARCHAR(100) UNIQUE)',
+    'jr_users(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, phone CHAR(9) NOT NULL UNIQUE, stars INT UNSIGNED NOT NULL DEFAULT 0, tokens INT UNSIGNED NOT NULL DEFAULT 0, blocked TINYINT NOT NULL DEFAULT 0, extra INT NOT NULL DEFAULT 0, extra_day CHAR(10), bonus INT NOT NULL DEFAULT 0, created BIGINT NOT NULL, email VARCHAR(100) UNIQUE, nom VARCHAR(60), pass VARCHAR(255))',
     'jr_codes(phone CHAR(9) PRIMARY KEY, hash CHAR(64) NOT NULL, exp BIGINT NOT NULL, tries INT NOT NULL, plain CHAR(6))',
     'jr_sessions(hash CHAR(64) PRIMARY KEY, user_id INT UNSIGNED, exp BIGINT NOT NULL)',
     'jr_hits(k VARCHAR(100) PRIMARY KEY, n INT NOT NULL, fin BIGINT NOT NULL)',
@@ -90,7 +90,7 @@ function addq(array $x): int { return q('INSERT IGNORE INTO jr_questions VALUES(
 function now(): int { return (int)(microtime(true) * 1000); }
 function day(): string { return gmdate('Y-m-d'); } // Dakar est à l'heure UTC
 function since(): int { return intdiv(now(), DAY) * DAY; }
-function cfg(): array { $c = array_column(all("SELECT k,v FROM jr_settings WHERE k<>'cle'"), 'v', 'k'); return array_map('intval', $c) + ['tours' => 1]; }
+function cfg(): array { $c = array_column(all("SELECT k,v FROM jr_settings WHERE k<>'cle'"), 'v', 'k'); return array_map('intval', $c) + ['tours' => 3]; }
 function mac(string $s): string { static $k; $k ??= one("SELECT v FROM jr_settings WHERE k='cle'")['v']; return hash_hmac('sha256', $s, $k); }
 function issued(): int { return one("SELECT COUNT(*) n FROM jr_ledger WHERE kind='jeton'")['n']; }
 function book(int $u, string $kind, int $stars, int $tokens, ?int $ref = null): void {
@@ -119,6 +119,7 @@ function courriel(string $to, string $sujet, string $texte): bool {
   $d = preg_replace('/^www\./', '', strtolower($_SERVER['SERVER_NAME'] ?? '')); if (!preg_match('/^[a-z0-9.-]+$/D', $d)) return false;
   return mail($to, $sujet, chunk_split(base64_encode($texte)), ['From' => "Jeton Rapide <no-reply@$d>", 'MIME-Version' => '1.0', 'Content-Type' => 'text/plain; charset=UTF-8', 'Content-Transfer-Encoding' => 'base64']);
 }
+function passe($v): string { return is_string($v) && mb_strlen($v) >= 8 && strlen($v) <= 72 ? $v : bad('Le mot de passe doit avoir de 8 à 72 caractères.'); }
 function whole($v, int $min, int $max): int { return is_int($v) && $v >= $min && $v <= $max ? $v : bad('Valeur incorrecte.'); }
 function text($v, int $max): string { $t = is_string($v) ? trim($v) : ''; return $t !== '' && mb_strlen($t) <= $max ? $t : bad('Texte manquant ou trop long.'); }
 function reglages(): array { $f = __DIR__ . '/prive/reglages.json'; return is_file($f) ? json_decode(file_get_contents($f), true, 5, JSON_THROW_ON_ERROR) : []; }
@@ -165,11 +166,9 @@ function admin(): void { one('SELECT 1 FROM jr_sessions WHERE hash=? AND user_id
 function opened(int $u): ?array { return one('SELECT * FROM jr_games WHERE user_id=? AND done=0', $u); }
 function starred(int $u): bool { return (bool)one("SELECT 1 FROM jr_ledger WHERE user_id=? AND kind='partie' AND at>=?", $u, since()); }
 function plays(int $u): int { $x = one('SELECT extra, extra_day FROM jr_users WHERE id=?', $u); return max(0, cfg()['max'] + ($x['extra_day'] === day() ? $x['extra'] : 0) - one('SELECT COUNT(*) n FROM jr_games WHERE user_id=? AND day=?', $u, day())['n']); }
-// Un tour de roue par partie terminée, dans la limite du réglage « tours ».
-function spin(int $u): string {
-  $n = one("SELECT COUNT(*) n FROM jr_ledger WHERE user_id=? AND kind='roue' AND at>=?", $u, since())['n']; if ($n >= cfg()['tours']) return 'done';
-  return one('SELECT COUNT(*) n FROM jr_games WHERE user_id=? AND day=? AND done=1', $u, day())['n'] > $n ? 'ready' : 'play';
-}
+// Plusieurs essais par jour (réglage « tours »), dès la première partie terminée.
+function essais(int $u): int { return max(0, cfg()['tours'] - one("SELECT COUNT(*) n FROM jr_ledger WHERE user_id=? AND kind='roue' AND at>=?", $u, since())['n']); }
+function spin(int $u): string { return !essais($u) ? 'done' : (one('SELECT 1 FROM jr_games WHERE user_id=? AND day=? AND done=1', $u, day()) ? 'ready' : 'play'); }
 function remaining(array $c): int { return max(0, intdiv($c['budget'], VALUE) - issued()); }
 // La bonne réponse n'est jamais envoyée avant que le joueur ait répondu.
 function view(array $g): array {
@@ -178,14 +177,14 @@ function view(array $g): array {
 }
 function state(int $id): array {
   $u = one('SELECT * FROM jr_users WHERE id=?', $id); $c = cfg(); $g = opened($id);
-  return ['phone' => $u['phone'], 'stars' => $u['stars'], 'tokens' => $u['tokens'], 'cost' => $c['cost'], 'value' => VALUE, 'plays' => plays($id), 'starred' => starred($id), 'bonus' => intdiv($u['bonus'], 1000), 'remaining' => remaining($c), 'spin' => spin($id), 'tours' => $c['tours'], 'prizes' => PRIZES, 'game' => $g ? view($g) : null,
+  return ['phone' => $u['phone'], 'nom' => $u['nom'], 'stars' => $u['stars'], 'tokens' => $u['tokens'], 'cost' => $c['cost'], 'value' => VALUE, 'plays' => plays($id), 'starred' => starred($id), 'bonus' => intdiv($u['bonus'], 1000), 'remaining' => remaining($c), 'spin' => spin($id), 'tours' => $c['tours'], 'essais' => essais($id), 'prizes' => PRIZES, 'game' => $g ? view($g) : null,
     'withdrawals' => all('SELECT id,op,n,status,note,created FROM jr_withdrawals WHERE user_id=? ORDER BY id DESC LIMIT 50', $id)];
 }
 function dash(): array {
   global $TESTERS, $RG;
   return cfg() + ['ip' => $_SERVER['REMOTE_ADDR'], 'sms' => ['canal' => $RG['canal'] ?? 'mail', 'pret' => !empty($RG['cle']), 'nom' => $RG['nom'] ?? '', 'numeros' => $TESTERS, 'ouvert' => $RG['ouvert'] ?? false], 'codes' => empty($RG['ouvert']) ? all('SELECT phone, plain code FROM jr_codes WHERE plain IS NOT NULL AND exp>?', now()) : null, 'value' => VALUE, 'issued' => issued(), 'questions' => one('SELECT COUNT(*) n FROM jr_questions')['n'],
-    'withdrawals' => all("SELECT w.*, u.phone, u.email, u.blocked, u.created joined, (SELECT COUNT(*) FROM jr_games g WHERE g.user_id=u.id) games FROM jr_withdrawals w JOIN jr_users u ON u.id=w.user_id ORDER BY w.status='wait' DESC, w.id DESC LIMIT 200"),
-    'users' => array_map(fn($u) => ['good' => (int)$u['good'], 'asked' => (int)$u['asked']] + $u, all('SELECT u.id,u.phone,u.email,u.stars,u.tokens,u.blocked,COUNT(g.id) games,COALESCE(SUM(g.good),0) good,COALESCE(SUM(g.i),0) asked FROM jr_users u LEFT JOIN jr_games g ON g.user_id=u.id GROUP BY u.id ORDER BY u.tokens DESC, u.stars DESC LIMIT 50'))];
+    'withdrawals' => all("SELECT w.*, u.phone, u.email, u.nom, u.blocked, u.created joined, (SELECT COUNT(*) FROM jr_games g WHERE g.user_id=u.id) games FROM jr_withdrawals w JOIN jr_users u ON u.id=w.user_id ORDER BY w.status='wait' DESC, w.id DESC LIMIT 200"),
+    'users' => array_map(fn($u) => ['good' => (int)$u['good'], 'asked' => (int)$u['asked']] + $u, all('SELECT u.id,u.phone,u.email,u.nom,u.stars,u.tokens,u.blocked,COUNT(g.id) games,COALESCE(SUM(g.good),0) good,COALESCE(SUM(g.i),0) asked FROM jr_users u LEFT JOIN jr_games g ON g.user_id=u.id GROUP BY u.id ORDER BY u.tokens DESC, u.stars DESC LIMIT 50'))];
 }
 function ask(int $u): array { $g = opened($u) ?? bad('Aucune partie en cours.', 409); if (!$g['asked']) q('UPDATE jr_games SET asked=? WHERE id=?', now(), $g['id']); return state($u); }
 
@@ -200,11 +199,12 @@ function route(string $k): never {
   }
   $in = fn(string $x) => $b[$x] ?? null;
   json(200, match ($k) {
-    'GET /api/rules' => (function () { $c = cfg(); return $c + ['mail' => true, 'value' => VALUE, 'remaining' => remaining($c)]; })(),
+    'GET /api/rules' => (function () { $c = cfg(); return $c + ['comptes' => true, 'value' => VALUE, 'remaining' => remaining($c)]; })(),
     'POST /api/code' => (function () use ($in, $ip, $TESTERS) {
       $p = phone($in('phone')); $m = email($in('mail')); if ($in('adult') !== true) bad('Tu dois avoir 18 ans et accepter le règlement.');
       if (!OUVERT && !in_array($p, $TESTERS, true)) bad("Le jeu n'est pas encore ouvert au public.", 403);
-      limit("sms-ip:$ip", 10, 3600000); lien($p, $m);
+      limit("sms-ip:$ip", 10, 3600000); lien($p, $m); $u = one('SELECT email, pass FROM jr_users WHERE phone=?', $p); $compte = $u && $u['pass'] !== null;
+      if ($in('oubli') === true ? !$compte : $compte) bad($compte ? 'Ce numéro a déjà un compte. Connecte-toi.' : 'Aucun compte avec ce numéro et cette adresse.', 409);
       limit("sms-min:$p", 1, 60000); limit("sms-day:$p", 5, DAY); limit("mail-min:$m", 1, 60000); limit("mail-day:$m", 5, DAY); limit('sms-heure', 100, 3600000); limit('sms-all', 500, DAY);
       $code = sprintf('%06d', random_int(0, 999999));
       q('REPLACE INTO jr_codes VALUES(?,?,?,0,?)', $p, mac("$p|$m|$code"), now() + 900000, OUVERT ? null : $code);
@@ -217,15 +217,30 @@ function route(string $k): never {
       $parti = SMS !== ''; if ($parti) try { sms($p, "Jeton Rapide : ton code est $code. Ne le partage avec personne."); } catch (Bad $e) { if (OUVERT) throw $e; $parti = false; }
       return ['ok' => true, 'par' => 'sms', 'essai' => !$parti];
     })(),
-    'POST /api/login' => (function () use ($in, $ip) {
-      $p = phone($in('phone')); $m = email($in('mail')); limit("code-ip:$ip", 40, 3600000);
+    // Le code prouve l'adresse e-mail. Sert à créer le compte et à changer un mot de passe oublié.
+    'POST /api/creer' => (function () use ($in, $ip) {
+      $p = phone($in('phone')); $m = email($in('mail')); $w = passe($in('pass')); limit("code-ip:$ip", 40, 3600000);
+      $u = one('SELECT nom, pass FROM jr_users WHERE phone=?', $p); $nom = $u && $u['pass'] !== null ? $u['nom'] : text($in('nom'), 60);
       if (!q('UPDATE jr_codes SET tries=tries+1 WHERE phone=? AND tries<5 AND exp>?', $p, now())->rowCount()) bad('Code expiré. Demande un nouveau code.');
       $h = mac("$p|$m|" . (is_string($in('code')) ? trim($in('code')) : ''));
       if (!hash_equals(one('SELECT hash FROM jr_codes WHERE phone=?', $p)['hash'], $h)) bad('Code incorrect.');
       if (!q('UPDATE jr_codes SET exp=0 WHERE phone=? AND hash=? AND exp>0', $p, $h)->rowCount()) bad('Code expiré. Demande un nouveau code.');
-      tx(function () use ($p, $m) { lien($p, $m); q('INSERT INTO jr_users(phone,email,created) VALUES(?,?,?) ON DUPLICATE KEY UPDATE email=VALUES(email)', $p, $m, now()); });
-      $u = one('SELECT id, blocked FROM jr_users WHERE phone=?', $p); if ($u['blocked']) bad('Ce compte est suspendu.', 403);
+      $x = password_hash($w, PASSWORD_BCRYPT);
+      tx(function () use ($p, $m, $nom, $x) { lien($p, $m); q('INSERT INTO jr_users(phone,email,nom,pass,created) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE email=VALUES(email), nom=VALUES(nom), pass=VALUES(pass)', $p, $m, $nom, $x, now()); });
+      $u = one('SELECT id, blocked FROM jr_users WHERE phone=?', $p); q('UPDATE jr_sessions SET exp=0 WHERE user_id=?', $u['id']); // déconnecte les autres appareils
+      if ($u['blocked']) bad('Ce compte est suspendu.', 403);
       session($u['id']); return state($u['id']);
+    })(),
+    'POST /api/entrer' => (function () use ($in, $ip, $TESTERS) {
+      $id = is_string($in('id')) ? $in('id') : ''; $w = is_string($in('pass')) ? $in('pass') : '';
+      [$col, $v] = str_contains($id, '@') ? ['email', email($id)] : ['phone', phone($id)];
+      limit("ent-ip:$ip", 60, 3600000); limit("ent:$ip:$v", 8, 900000); limit("ent-j:$v", 100, DAY);
+      $u = one("SELECT id, phone, pass, blocked FROM jr_users WHERE $col=?", $v);
+      // Même travail si le compte n'existe pas, pour ne pas le révéler.
+      if (!password_verify(substr($w, 0, 72), $u['pass'] ?? '$2y$10$abcdefghijklmnopqrstuuJ8i7rYF0fS5xM0l0n1Yk9lJ7cS9m3rS') || !isset($u['pass'])) bad('Numéro, e-mail ou mot de passe incorrect.', 403);
+      if ($u['blocked']) bad('Ce compte est suspendu.', 403);
+      if (!OUVERT && !in_array($u['phone'], $TESTERS, true)) bad("Le jeu n'est pas encore ouvert au public.", 403);
+      q('UPDATE jr_hits SET n=0 WHERE k=?', "ent:$ip:$v"); session($u['id']); return state($u['id']);
     })(),
     'POST /api/logout' => logout('sid'),
     'GET /api/me' => state(user()),
@@ -248,7 +263,7 @@ function route(string $k): never {
       if ($star) book($u, 'partie', 1, 0, $g['id']);
       return ['ok' => $x['ok'], 'right' => $right, 'late' => $late, 'done' => $done, 'good' => $good, 'star' => $star, 'me' => state($u)]; }); })(),
     'POST /api/spin' => (function () { $u = user(); return tx(function () use ($u) {
-      $s = spin($u); if ($s === 'done') bad("Tu as utilisé tous tes tours de roue d'aujourd'hui."); if ($s === 'play') bad("Termine d'abord une partie.");
+      $s = spin($u); if ($s === 'done') bad("Tu as utilisé tous tes essais d'aujourd'hui."); if ($s === 'play') bad("Termine d'abord une partie.");
       $i = random_int(0, count(PRIZES) - 1); [$n, $unit] = PRIZES[$i]; book($u, 'roue', 0, 0, $i);
       if ($unit === 'sec') q('UPDATE jr_users SET bonus=GREATEST(bonus,?) WHERE id=?', (int)$n * 1000, $u); else q('UPDATE jr_users SET extra=IF(extra_day=?,extra,0)+?, extra_day=? WHERE id=?', day(), (int)$n, day(), $u);
       return ['k' => $i, 'me' => state($u)]; }); })(),

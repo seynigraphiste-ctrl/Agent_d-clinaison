@@ -2,7 +2,7 @@
 const $ = i => document.getElementById(i), f = n => n.toLocaleString('fr-FR'), cfa = n => f(n) + ' FCFA', pl = (n, w) => f(n) + ' ' + w + (n > 1 ? 's' : '');
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const BASE = document.documentElement.dataset.base;
-let me = null, rules = null, result = null, timer, busy = false, tel = '', mail = '';
+let me = null, rules = null, result = null, timer, busy = false, tel = '';
 async function api(url, b) {
   const r = await fetch(BASE + 'api/' + url, b ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) } : {}).catch(() => { throw new Error('Connexion perdue. Vérifie ton réseau.'); });
   const d = await r.json().catch(() => ({ error: 'Erreur du serveur. Réessaie.' }));
@@ -13,11 +13,38 @@ async function api(url, b) {
 async function act(msg, fn) { if (busy) return; busy = true; try { await fn(); } catch (e) { if ($(msg)) $(msg).textContent = e.message; } busy = false; }
 const M = '<p class="msg" id="m" role="status"></p>';
 
+// Comptes (version PHP) : créer, se connecter, mot de passe oublié.
+let F = {};
+function compte(vue, par) {
+  const ch = (id, lab, att) => `<label>${lab}<input id="k-${id}" ${att} required></label>`;
+  const TEL = ch('phone', 'Ton numéro de téléphone', 'type="tel" autocomplete="tel" maxlength="17" placeholder="77 123 45 67"'), MAIL = ch('mail', 'Ton adresse e-mail', 'type="email" autocomplete="email" maxlength="100" placeholder="nom@gmail.com"');
+  const MDP = (lab, ac) => ch('pass', lab, `type="password" autocomplete="${ac}" ${ac === 'new-password' ? 'minlength="8"' : ''} maxlength="72"`) + '<label class="check"><input type="checkbox" id="k-voir"><span>Afficher le mot de passe</span></label>';
+  const V = {
+    creer: ['Créer un compte', `<p>Fais 10 sur 10 pour gagner une étoile. ${pl(rules.cost, 'étoile')} = 1 jeton, soit <b>${cfa(rules.value)}</b>. Jeu gratuit. Jetons encore disponibles : <b>${f(rules.remaining)}</b>.</p>` + ch('nom', 'Ton prénom et ton nom', 'autocomplete="name" maxlength="60"') + TEL + '<p>Tes gains sont envoyés à ce numéro : vérifie-le bien.</p>' + MAIL + MDP('Choisis un mot de passe (8 caractères ou plus)', 'new-password') + '<label class="check"><input id="k-adult" type="checkbox" required><span>J\'ai 18 ans ou plus et j\'accepte le règlement du jeu.</span></label>', 'Créer mon compte'],
+    entrer: ['Se connecter', ch('id', 'Téléphone ou e-mail', 'autocomplete="username" maxlength="100"') + MDP('Mot de passe', 'current-password'), 'Se connecter'],
+    oubli: ['Mot de passe oublié', '<p>Un code va t\'être envoyé pour confirmer que le compte est à toi.</p>' + TEL + MAIL + MDP('Nouveau mot de passe (8 caractères ou plus)', 'new-password'), 'Recevoir un code'],
+    code: ['Entre ton code', `<p>${par === 'essai' ? "Version d'essai : le code n'a pas été envoyé. Il s'affiche dans la page admin." : par === 'mail' ? `Un e-mail a été envoyé à <b>${esc(F.mail)}</b>. Regarde aussi dans les spams.` : `Un SMS a été envoyé au <b>${esc(F.phone)}</b>.`}</p>` + ch('code', 'Code à 6 chiffres', 'inputmode="numeric" autocomplete="one-time-code" maxlength="6"'), 'Valider'],
+  }[vue];
+  const onglets = vue === 'creer' || vue === 'entrer' ? `<div class="two"><button type="button" data-v="creer" class="${vue === 'creer' ? 'go' : ''}" aria-pressed="${vue === 'creer'}">Créer un compte</button><button type="button" data-v="entrer" class="${vue === 'entrer' ? 'go' : ''}" aria-pressed="${vue === 'entrer'}">Se connecter</button></div>` : '';
+  const lien = { entrer: ['oubli', 'Mot de passe oublié ?'], oubli: ['entrer', 'Retour'], code: [F.oubli ? 'oubli' : 'creer', 'Modifier'] }[vue];
+  $('panel').innerHTML = `<form class="stack" id="lf">${onglets}<h2>${V[0]}</h2>${V[1]}<div class="row"><button class="go">${V[2]}</button>${lien ? `<button type="button" data-v="${lien[0]}">${lien[1]}</button>` : ''}</div>${M}</form>`;
+  for (const k of ['nom', 'phone', 'mail']) if ($('k-' + k)) $('k-' + k).value = F[k] || '';
+  if ($('k-voir')) $('k-voir').onchange = e => { $('k-pass').type = e.target.checked ? 'text' : 'password'; };
+  $('lf').querySelectorAll('[data-v]').forEach(b => b.onclick = () => { if (!busy) compte(b.dataset.v); });
+  const val = k => $('k-' + k).value.trim();
+  $('lf').onsubmit = e => { e.preventDefault(); act('m', async () => {
+    if (vue === 'entrer') { me = await api('entrer', { id: val('id'), pass: $('k-pass').value }); return draw(); }
+    if (vue === 'code') { me = await api('creer', { ...F, code: val('code') }); F = {}; return draw(); }
+    F = { nom: vue === 'creer' ? val('nom') : '', phone: val('phone'), mail: val('mail'), pass: $('k-pass').value, oubli: vue === 'oubli' };
+    const r = await api('code', { phone: F.phone, mail: F.mail, oubli: F.oubli, adult: true }); compte('code', r.essai ? 'essai' : r.par); $('k-code').focus();
+  }); };
+}
 function login(step) {
-  $('panel').innerHTML = step ? `<form class="stack" id="lf"><h2>Entre ton code</h2><p>${step === 'essai' ? "Version d'essai : le code n'a pas été envoyé. Il s'affiche dans la page admin." : step === 'mail' ? `Un e-mail a été envoyé à <b>${esc(mail)}</b>. Regarde aussi dans les spams.` : `Un SMS a été envoyé au ${esc(tel)}.`}</p><label>Code à 6 chiffres<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><div class="row"><button class="go">Jouer</button><button type="button" id="back">Modifier</button></div>${M}</form>`
-    : `<form class="stack" id="lf"><h2>Fais 10 sur 10, gagne une étoile</h2><p>${pl(rules.cost, 'étoile')} = 1 jeton, soit <b>${cfa(rules.value)}</b>. Jeu gratuit. Jetons encore disponibles : <b>${f(rules.remaining)}</b>.</p><label>Ton numéro de téléphone<input id="tel" type="tel" autocomplete="tel" maxlength="17" placeholder="77 123 45 67" required></label>${rules.mail ? '<label>Ton adresse e-mail<input id="mail" type="email" autocomplete="email" maxlength="100" placeholder="nom@gmail.com" required></label><p>Ton code arrive par e-mail ou par SMS. Ton numéro sert à recevoir tes gains : vérifie-le bien.</p>' : ''}<label class="check"><input id="adult" type="checkbox" required><span>J'ai 18 ans ou plus et j'accepte le règlement du jeu.</span></label><div><button class="go">Recevoir mon code</button></div>${M}</form>`;
-  if (step) $('back').onclick = () => login(0); else { $('tel').value = tel; if (rules.mail) $('mail').value = mail; }
-  $('lf').onsubmit = e => { e.preventDefault(); act('m', async () => { if (step) { me = await api('login', { phone: tel, mail, code: $('code').value }); draw(); } else { tel = $('tel').value; if (rules.mail) mail = $('mail').value.trim(); const r = await api('code', { phone: tel, mail, adult: $('adult').checked }); login(r.essai ? 'essai' : r.par || 1); $('code').focus(); } }); };
+  if (rules.comptes) return compte('creer');
+  $('panel').innerHTML = step ? `<form class="stack" id="lf"><h2>Entre ton code</h2><p>${step === 'essai' ? "Version d'essai : aucun SMS n'est envoyé. Le code s'affiche dans la page admin." : `Un SMS a été envoyé au ${esc(tel)}.`}</p><label>Code à 6 chiffres<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><div class="row"><button class="go">Jouer</button><button type="button" id="back">Modifier</button></div>${M}</form>`
+    : `<form class="stack" id="lf"><h2>Fais 10 sur 10, gagne une étoile</h2><p>${pl(rules.cost, 'étoile')} = 1 jeton, soit <b>${cfa(rules.value)}</b>. Jeu gratuit. Jetons encore disponibles : <b>${f(rules.remaining)}</b>.</p><label>Ton numéro de téléphone<input id="tel" type="tel" autocomplete="tel" maxlength="17" placeholder="77 123 45 67" required></label><label class="check"><input id="adult" type="checkbox" required><span>J'ai 18 ans ou plus et j'accepte le règlement du jeu.</span></label><div><button class="go">Recevoir mon code</button></div>${M}</form>`;
+  if (step) $('back').onclick = () => login(0); else $('tel').value = tel;
+  $('lf').onsubmit = e => { e.preventDefault(); act('m', async () => { if (step) { me = await api('login', { phone: tel, code: $('code').value }); draw(); } else { tel = $('tel').value; const r = await api('code', { phone: tel, adult: $('adult').checked }); login(r.essai ? 'essai' : 1); $('code').focus(); } }); };
 }
 function game() {
   clearInterval(timer);
@@ -42,14 +69,14 @@ function wallet() {
   if (!me) return;
   $('w-tok').textContent = f(me.tokens); $('w-val').textContent = `Valeur : ${cfa(me.tokens * me.value)} (1 jeton = ${cfa(me.value)})`;
   $('w-bar').style.width = Math.min(100, me.stars / me.cost * 100) + '%'; $('w-star').textContent = `${pl(me.stars, 'étoile')} sur ${f(me.cost)} pour le prochain jeton. Jetons encore disponibles : ${f(me.remaining)}.`;
-  $('convert').disabled = me.stars < me.cost || !me.remaining; $('w-tel').textContent = me.phone;
+  $('convert').disabled = me.stars < me.cost || !me.remaining; $('w-tel').textContent = me.phone + (me.nom ? ` (${me.nom})` : '');
   $('hist').innerHTML = me.withdrawals.map(w => `<li><b>${cfa(w.n * me.value)}</b> via ${esc(w.op)} · ${new Date(w.created).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })}<br>${w.status === 'wait' ? 'En attente de paiement' : w.status === 'paid' ? 'Payé, référence ' + esc(w.note) : 'Refusé, jetons rendus : ' + esc(w.note)}</li>`).join('') || '<li>Aucun retrait pour le moment.</li>';
 }
 function route() { const h = me && ({ '#portefeuille': 'portefeuille', '#roue-du-jour': 'roue' })[location.hash] || 'jouer'; for (const v of ['jouer', 'roue', 'portefeuille']) $('v-' + v).hidden = v !== h; $('nav').hidden = !me; document.querySelectorAll('nav a').forEach(a => a.hash === (h === 'roue' ? '#roue-du-jour' : '#' + h) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); }
 function wheel() {
   if (!me) return;
   if (!$('roue').firstChild) dessineRoue($('roue'), me.prizes);
-  if (me.tours > 1) $('tours').textContent = `Un tour gratuit après chaque partie terminée, ${me.tours} par jour au maximum.`;
+  if (me.tours) $('tours').textContent = `Après ta première partie du jour, tu as ${pl(me.tours, 'essai')} gratuit${me.tours > 1 ? 's' : ''}. Il t'en reste ${f(me.essais)} aujourd'hui.`;
   $('spin').disabled = me.spin !== 'ready'; $('spin').textContent = { ready: 'Tourner la roue', play: "Termine d'abord une partie", done: 'Reviens demain' }[me.spin];
 }
 function draw() { route(); wallet(); wheel(); game(); }
@@ -58,6 +85,6 @@ $('spin').onclick = () => act('m-spin', async () => { const r = await api('spin'
 $('convert').onclick = () => act('m-conv', async () => { me = await api('convert', {}); $('m-conv').textContent = '1 jeton ajouté.'; wallet(); });
 $('wd').onsubmit = e => { e.preventDefault(); act('m-wd', async () => { me = await api('withdraw', { op: $('op').value, n: Number($('nb').value) }); $('m-wd').textContent = 'Demande envoyée. Tu verras ici quand elle sera payée.'; wallet(); }); };
 $('logout').onclick = () => act('m-wd', async () => { await api('logout', {}); me = result = null; location.hash = ''; draw(); });
-$('rules').onclick = () => act('m', async () => { rules = await api('rules'); $('rtxt').innerHTML = [`Le jeu est gratuit et réservé aux personnes de 18 ans ou plus. Un seul compte par personne.`, `Une partie compte 10 questions de 15 secondes. Une partie sans faute, 10 sur 10, rapporte 1 étoile, avec un maximum d'une étoile par jour. Tu as ${pl(rules.max, 'partie')} par jour.`, `La roue offre ${rules.tours > 1 ? `un tour gratuit après chaque partie terminée, ${rules.tours} par jour au maximum` : 'un tour gratuit par jour, après une partie terminée'}. Elle donne des bonus de jeu : des parties en plus le jour même, ou des secondes en plus pour la partie suivante. Elle ne donne ni étoile ni argent, et chaque part a la même chance de sortir.`, `${pl(rules.cost, 'étoile')} s'échange${rules.cost > 1 ? 'nt' : ''} contre 1 jeton de ${cfa(rules.value)}.`, `Le budget total des gains est de ${cfa(rules.budget)}. Il reste ${pl(rules.remaining, 'jeton')}, attribué${rules.remaining > 1 ? 's' : ''} dans l'ordre des échanges. Une fois le budget épuisé, les étoiles ne peuvent plus être échangées.`, `Chaque retrait est vérifié puis payé sur le numéro du compte. Un compte qui triche peut être suspendu.`, `Nous gardons ton numéro,${rules.mail ? ' ton adresse e-mail,' : ''} tes parties et tes retraits pour gérer le jeu et les paiements. Nous ne demandons jamais ton code secret Wave ou Orange Money.`].map(t => `<p>${esc(t)}</p>`).join(''); $('dlg').showModal(); });
+$('rules').onclick = () => act('m', async () => { rules = await api('rules'); $('rtxt').innerHTML = [`Le jeu est gratuit et réservé aux personnes de 18 ans ou plus. Un seul compte par personne.`, `Une partie compte 10 questions de 15 secondes. Une partie sans faute, 10 sur 10, rapporte 1 étoile, avec un maximum d'une étoile par jour. Tu as ${pl(rules.max, 'partie')} par jour.`, `La roue offre ${rules.tours > 1 ? `${rules.tours} tours gratuits par jour, après une partie terminée` : 'un tour gratuit par jour, après une partie terminée'}. Elle donne des bonus de jeu : des parties en plus le jour même, ou des secondes en plus pour la partie suivante. Elle ne donne ni étoile ni argent, et chaque part a la même chance de sortir.`, `${pl(rules.cost, 'étoile')} s'échange${rules.cost > 1 ? 'nt' : ''} contre 1 jeton de ${cfa(rules.value)}.`, `Le budget total des gains est de ${cfa(rules.budget)}. Il reste ${pl(rules.remaining, 'jeton')}, attribué${rules.remaining > 1 ? 's' : ''} dans l'ordre des échanges. Une fois le budget épuisé, les étoiles ne peuvent plus être échangées.`, `Chaque retrait est vérifié puis payé sur le numéro du compte. Un compte qui triche peut être suspendu.`, `Nous gardons ${rules.comptes ? 'ton nom, ton numéro, ton adresse e-mail' : 'ton numéro'}, tes parties et tes retraits pour gérer le jeu et les paiements. Nous ne demandons jamais ton code secret Wave ou Orange Money.`].map(t => `<p>${esc(t)}</p>`).join(''); $('dlg').showModal(); });
 $('close').onclick = () => $('dlg').close();
 (async () => { try { rules = await api('rules'); } catch (e) { return $('panel').textContent = e.message; } try { me = await api('me'); } catch { } draw(); })();
