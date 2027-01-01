@@ -19,11 +19,13 @@ header('x-content-type-options: nosniff'); header('referrer-policy: no-referrer'
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && !str_starts_with($url, '/api/')) {
   $page = ['' => 'index', '/' => 'index', '/index.php' => 'index', '/admin' => 'admin'][$url] ?? null;
   if (!$page) { http_response_code(404); exit('Page introuvable.'); }
+  if (!is_file(__DIR__ . '/prive/config.php') && is_file(__DIR__ . '/prive/base.php')) $page = 'installer';
   header('content-type: text/html; charset=utf-8'); header('cache-control: no-cache');
   exit(str_replace('="/', '="' . $BASE . '/', file_get_contents(__DIR__ . "/prive/$page.html")));
 }
 
 try {
+  if (!is_file(__DIR__ . '/prive/config.php') && is_file(__DIR__ . '/prive/base.php') && $_SERVER['REQUEST_METHOD'] . $url === 'POST/api/installer') installer();
   $CF = is_file(__DIR__ . '/prive/config.php') ? require __DIR__ . '/prive/config.php' : null;
   if (!is_array($CF)) bad("Installation : crée le fichier prive/config.php.", 503);
   if (strlen($CF['admin_mot_de_passe'] ?? '') < 12) bad('Installation : le mot de passe admin doit contenir au moins 12 caractères.', 503);
@@ -43,6 +45,19 @@ function all(string $sql, ...$a): array { return q($sql, ...$a)->fetchAll(); }
 // Les opérations passent une par une grâce à ce verrou : ni double retrait, ni budget dépassé.
 function tx(callable $f) { global $db; $db->beginTransaction(); try { q("SELECT v FROM jr_settings WHERE k='budget' FOR UPDATE"); $r = $f(); $db->commit(); return $r; } catch (Throwable $e) { $db->rollBack(); throw $e; } }
 
+// Première installation depuis le navigateur. Il faut le vrai mot de passe de la base, dont l'adresse est fixée dans base.php.
+function installer(): never {
+  if (!str_starts_with($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') || ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? 'same-origin') !== 'same-origin') bad('Requête refusée.', 403);
+  $b = json_decode((string)file_get_contents('php://input', false, null, 0, 10000), true); $c = require __DIR__ . '/prive/base.php';
+  if (!is_array($b) || !is_string($b['base'] ?? null) || !is_string($b['admin'] ?? null)) bad('Remplis les trois cases.');
+  $tel = phone($b['tel'] ?? null); if (strlen($b['admin']) < 12) bad('Le mot de passe admin doit contenir au moins 12 caractères.');
+  if ($b['admin'] === $b['base']) bad('Choisis un mot de passe admin différent de celui de la base.');
+  try { new PDO("mysql:host={$c['db_serveur']};dbname={$c['db_nom']};charset=utf8mb4", $c['db_utilisateur'], $b['base'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]); }
+  catch (PDOException $e) { error_log('Jeton Rapide : installation, base refusée, code ' . $e->getCode()); sleep(2); bad($e->getCode() === 1045 ? 'Le mot de passe de la base est incorrect.' : 'La base de données ne répond pas.'); }
+  $php = "<?php\nreturn " . var_export($c + ['db_mot_de_passe' => $b['base'], 'admin_mot_de_passe' => $b['admin'], 'numeros_essai' => [$tel], 'sms_compte' => '', 'sms_utilisateur' => '', 'sms_mot_de_passe' => '', 'sms_expediteur' => ''], true) . ";\n";
+  $f = @fopen(__DIR__ . '/prive/config.php', 'x'); if (!$f || fwrite($f, $php) !== strlen($php)) bad("Impossible d'écrire le fichier de configuration.", 500);
+  fclose($f); chmod(__DIR__ . '/prive/config.php', 0600); json(200, ['ok' => true]);
+}
 function install(): void {
   global $db;
   foreach ([
