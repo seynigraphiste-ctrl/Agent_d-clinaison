@@ -1,0 +1,7 @@
+{
+  "name": "jeton-rapide-scene",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "esbuild scene.src.js --bundle --minify --format=iife --target=es2020 --legal-comments=inline --outfile=../app/public/scene.js" },
+  "devDependencies": { "esbuild": "0.25.0", "three": "0.170.0" }
+}

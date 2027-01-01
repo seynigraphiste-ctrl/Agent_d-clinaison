@@ -187,7 +187,7 @@ const api = {
 };
 function ask(id) { const g = open(id); if (!g) bad('Aucune partie en cours.', 409); if (!g.asked) run('UPDATE games SET asked=? WHERE id=?', Date.now(), g.id); return state(id); }
 
-const FILES = { '/': 'index.html', '/admin': 'admin.html', '/style.css': 'style.css', '/app.js': 'app.js', '/roue.js': 'roue.js', '/admin.js': 'admin.js' };
+const FILES = { '/': 'index.html', '/admin': 'admin.html', '/style.css': 'style.css', '/app.js': 'app.js', '/roue.js': 'roue.js', '/scene.js': 'scene.js', '/admin.js': 'admin.js' };
 const TYPE = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
 function body(req) { return new Promise((ok, no) => { let s = '', size = 0; req.setEncoding('utf8'); req.on('data', d => { size += d.length; if (size > 1e4) { no(new Bad(413, 'Requête trop longue.')); req.destroy(); } else s += d; }); req.on('end', () => { try { const v = JSON.parse(s || '{}'); if (!v || typeof v !== 'object') throw 0; ok(v); } catch { no(new Bad(400, 'Requête incorrecte.')); } }); req.on('error', no); }); }
 

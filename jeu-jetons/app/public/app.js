@@ -49,6 +49,7 @@ function login(step) {
 function game() {
   clearInterval(timer);
   const g = me?.game, good = result ? result.good : g ? g.good : 0;
+  score = good; s3d?.avance(good);
   $('car').style.left = `calc(3% + (94% - clamp(150px,27vw,240px) - 30px) * ${good / 10})`;
   if (!me) return login(0);
   const P = $('panel');
@@ -86,5 +87,20 @@ $('convert').onclick = () => act('m-conv', async () => { me = await api('convert
 $('wd').onsubmit = e => { e.preventDefault(); act('m-wd', async () => { me = await api('withdraw', { op: $('op').value, n: Number($('nb').value) }); $('m-wd').textContent = 'Demande envoyée. Tu verras ici quand elle sera payée.'; wallet(); }); };
 $('logout').onclick = () => act('m-wd', async () => { await api('logout', {}); me = result = null; location.hash = ''; draw(); });
 $('rules').onclick = () => act('m', async () => { rules = await api('rules'); $('rtxt').innerHTML = [`Le jeu est gratuit et réservé aux personnes de 18 ans ou plus. Un seul compte par personne.`, `Une partie compte 10 questions de 15 secondes. Une partie sans faute, 10 sur 10, rapporte 1 étoile, avec un maximum d'une étoile par jour. Tu as ${pl(rules.max, 'partie')} par jour.`, `La roue offre ${rules.tours > 1 ? `${rules.tours} tours gratuits par jour, après une partie terminée` : 'un tour gratuit par jour, après une partie terminée'}. Elle donne des bonus de jeu : des parties en plus le jour même, ou des secondes en plus pour la partie suivante. Elle ne donne ni étoile ni argent, et chaque part a la même chance de sortir.`, `${pl(rules.cost, 'étoile')} s'échange${rules.cost > 1 ? 'nt' : ''} contre 1 jeton de ${cfa(rules.value)}.`, `Le budget total des gains est de ${cfa(rules.budget)}. Il reste ${pl(rules.remaining, 'jeton')}, attribué${rules.remaining > 1 ? 's' : ''} dans l'ordre des échanges. Une fois le budget épuisé, les étoiles ne peuvent plus être échangées.`, `Chaque retrait est vérifié puis payé sur le numéro du compte. Un compte qui triche peut être suspendu.`, `Nous gardons ${rules.comptes ? 'ton nom, ton numéro, ton adresse e-mail' : 'ton numéro'}, tes parties et tes retraits pour gérer le jeu et les paiements. Nous ne demandons jamais ton code secret Wave ou Orange Money.`].map(t => `<p>${esc(t)}</p>`).join(''); $('dlg').showModal(); });
+// Scène 3D : chargée à part, et remplacée par le dessin si l'appareil ne suit pas ou si le joueur la coupe.
+let s3d = null, score = 0;
+const choix3d = v => { try { return v === undefined ? localStorage.jr3d : localStorage.jr3d = v; } catch { } };
+function dessin() { s3d?.arret(); s3d = null; $('scene').classList.remove('trois'); $('trois').textContent = 'Activer la 3D'; }
+async function scene() {
+  $('trois').textContent = 'Couper la 3D';
+  try {
+    if (!window.scene3d) await new Promise((ok, non) => { const s = document.createElement('script'); s.src = $('scene').dataset.src; s.onload = ok; s.onerror = non; document.head.append(s); });
+    $('scene').classList.add('trois'); const s = await window.scene3d($('scene'), { calme: matchMedia('(prefers-reduced-motion:reduce)').matches, echec: () => { choix3d('non'); dessin(); } });
+    if (choix3d() === 'non') return s.arret(); s3d = s; s3d.avance(score);
+  } catch { dessin(); }
+}
+$('trois').hidden = !window.WebGL2RenderingContext;
+$('trois').onclick = () => { if (choix3d() === 'non' || !$('scene').classList.contains('trois')) { choix3d('oui'); scene(); } else { choix3d('non'); dessin(); } };
+if (window.WebGL2RenderingContext && choix3d() !== 'non' && !(navigator.connection?.saveData && choix3d() !== 'oui')) scene(); else dessin();
 $('close').onclick = () => $('dlg').close();
 (async () => { try { rules = await api('rules'); } catch (e) { return $('panel').textContent = e.message; } try { me = await api('me'); } catch { } draw(); })();

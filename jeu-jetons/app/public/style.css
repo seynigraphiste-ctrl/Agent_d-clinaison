@@ -43,3 +43,4 @@ footer{max-width:900px;margin:auto;padding:16px}
 .disque{transition:transform 4s cubic-bezier(.12,.7,.1,1)}
 @media(max-width:600px){nav a{flex:auto;font-size:15px}}
 @media(prefers-reduced-motion:reduce){.disque{transition:none}}
+#scene .toile{position:absolute;inset:0;width:100%;height:100%;display:block;animation:paraitre .6s}#scene.trois{height:clamp(230px,38vh,420px)}#scene.trois>svg{display:none}@keyframes paraitre{from{opacity:0}}
