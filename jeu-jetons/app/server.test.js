@@ -19,6 +19,7 @@ test('parcours complet', async t => {
   A.equal((await c('admin')).s, 401, 'un joueur n’est pas admin');
   A.equal((await c('start', {}, { 'sec-fetch-site': 'cross-site' })).s, 403);
 
+  A.equal((await c('spin', {})).s, 400, 'roue fermée avant une partie');
   let s = await c('start', {}); A.ok(!JSON.stringify(s).includes('"ok"'), 'réponse non divulguée');
   for (let i = 0; i < 10; i++) {
     const pick = s.game.a.indexOf(Q[s.game.q]);
@@ -27,6 +28,8 @@ test('parcours complet', async t => {
     A.deepEqual([r.s, dup.s].sort(), [200, 409], 'double réponse refusée'); const v = r.s === 200 ? r : dup;
     A.equal(v.right, i !== 3); if (i < 9) s = await c('next', {}); else { A.equal(v.won, 90); A.equal(v.me.stars, 90); }
   }
+  const sp = await Promise.all([1, 2, 3].map(() => c('spin', {}))); A.deepEqual(sp.map(r => r.s).sort(), [200, 400, 400], 'un seul tour par jour');
+  const won = sp.find(r => r.s === 200); A.equal(won.gain, won.me.prizes[won.k]); A.equal(won.me.stars, 90 + won.gain); A.equal(won.me.spin, 'done');
   for (let k = 0; k < 2; k++) { await c('start', {}); db.exec('UPDATE games SET done=1'); }
   A.equal((await c('start', {})).s, 400, 'limite quotidienne');
   A.equal((await c('convert', {})).s, 400, 'pas assez d’étoiles');

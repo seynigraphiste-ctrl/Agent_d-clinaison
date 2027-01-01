@@ -5,6 +5,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const E = process.env, DEV = E.DEV === '1';
 const VALUE = 50000, TIME = 15000, GRACE = 2000, N = 10, DAY = 864e5;
+const PRIZES = [5, 20, 10, 50, 5, 30, 10, 100]; // parts de la roue, en étoiles, à chances égales
 const PW = E.ADMIN_PASSWORD || '';
 if (PW.length < 12) fail('ADMIN_PASSWORD doit contenir au moins 12 caractères.');
 if (!DEV && (!E.SMS_URL || !E.SMS_TOKEN)) fail('SMS_URL et SMS_TOKEN sont obligatoires (ou DEV=1 pour tester en local).');
@@ -73,6 +74,8 @@ function user(req) {
 }
 function admin(req) { const t = token(req, 'adm'); if (!t || !one('SELECT 1 FROM sessions WHERE hash=? AND user_id IS NULL AND exp>?', sha(t), Date.now())) bad('Connexion admin requise.', 401); }
 
+// Un tour par jour, débloqué par une partie terminée le jour même.
+const spin = u => one("SELECT 1 FROM ledger WHERE user_id=? AND kind='roue' AND at>=?", u, Math.floor(Date.now() / DAY) * DAY) ? 'done' : one('SELECT 1 FROM games WHERE user_id=? AND day=? AND done=1', u, day()) ? 'ready' : 'play';
 const open = u => one('SELECT * FROM games WHERE user_id=? AND done=0', u);
 // La bonne réponse n'est jamais envoyée avant que le joueur ait répondu.
 function view(g) {
@@ -86,7 +89,7 @@ function state(id) {
   return { phone: u.phone, stars: u.stars, tokens: u.tokens, cost: c.cost, value: VALUE,
     plays: Math.max(0, c.max - one('SELECT COUNT(*) n FROM games WHERE user_id=? AND day=?', id, day()).n),
     remaining: Math.max(0, Math.floor(c.budget / VALUE) - issued()),
-    game: g ? view(g) : null,
+    spin: spin(id), prizes: PRIZES, game: g ? view(g) : null,
     withdrawals: all('SELECT id,op,n,status,note,created FROM withdrawals WHERE user_id=? ORDER BY id DESC LIMIT 50', id) };
 }
 function dash() {
@@ -138,6 +141,9 @@ const api = {
     run('UPDATE games SET i=i+1, asked=NULL, good=good+?, won=won+?, done=? WHERE id=?', +right, gain, +done, g.id);
     if (done && g.won + gain) book(u.id, 'partie', g.won + gain, 0, g.id);
     return { ok: q.ok, right, late, gain, done, good: g.good + right, won: g.won + gain, me: state(u.id) }; }); },
+  'POST /api/spin': req => { const u = user(req); return tx(() => {
+    const s = spin(u.id); if (s === 'done') bad('Tu as déjà tourné la roue aujourd\'hui.'); if (s === 'play') bad("Termine d'abord une partie aujourd'hui.");
+    const k = C.randomInt(PRIZES.length); book(u.id, 'roue', PRIZES[k], 0); return { k, gain: PRIZES[k], me: state(u.id) }; }); },
   'POST /api/convert': req => { const u = user(req); return tx(() => {
     const c = cfg(), x = one('SELECT stars FROM users WHERE id=?', u.id);
     if (x.stars < c.cost) bad("Tu n'as pas encore assez d'étoiles.");
@@ -164,7 +170,7 @@ const api = {
 };
 function ask(id) { const g = open(id); if (!g) bad('Aucune partie en cours.', 409); if (!g.asked) run('UPDATE games SET asked=? WHERE id=?', Date.now(), g.id); return state(id); }
 
-const FILES = { '/': 'index.html', '/admin': 'admin.html', '/style.css': 'style.css', '/app.js': 'app.js', '/admin.js': 'admin.js' };
+const FILES = { '/': 'index.html', '/admin': 'admin.html', '/style.css': 'style.css', '/app.js': 'app.js', '/roue.js': 'roue.js', '/admin.js': 'admin.js' };
 const TYPE = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
 function body(req) { return new Promise((ok, no) => { let s = '', size = 0; req.setEncoding('utf8'); req.on('data', d => { size += d.length; if (size > 1e4) { no(new Bad(413, 'Requête trop longue.')); req.destroy(); } else s += d; }); req.on('end', () => { try { const v = JSON.parse(s || '{}'); if (!v || typeof v !== 'object') throw 0; ok(v); } catch { no(new Bad(400, 'Requête incorrecte.')); } }); req.on('error', no); }); }
 
