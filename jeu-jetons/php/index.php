@@ -21,7 +21,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && !str_starts_with($url, '/api/')) {
   if (!$page) { http_response_code(404); exit('Page introuvable.'); }
   if (!is_file(__DIR__ . '/prive/config.php') && is_file(__DIR__ . '/prive/base.php')) $page = 'installer';
   header('content-type: text/html; charset=utf-8'); header('cache-control: no-cache');
-  exit(str_replace('="/', '="' . $BASE . '/', file_get_contents(__DIR__ . "/prive/$page.html")));
+  // ?v=date : le navigateur recharge un fichier dès qu'il change.
+  exit(preg_replace_callback('~="/([a-z]+\.(?:js|css))?~', fn($m) => '="' . $BASE . '/' . (isset($m[1]) ? "$m[1]?v=" . @filemtime(__DIR__ . "/$m[1]") : ''), file_get_contents(__DIR__ . "/prive/$page.html")));
 }
 
 try {
@@ -29,8 +30,11 @@ try {
   $CF = is_file(__DIR__ . '/prive/config.php') ? require __DIR__ . '/prive/config.php' : null;
   if (!is_array($CF)) bad("Installation : crée le fichier prive/config.php.", 503);
   if (strlen($CF['admin_mot_de_passe'] ?? '') < 12) bad('Installation : le mot de passe admin doit contenir au moins 12 caractères.', 503);
-  define('SMS', !empty($CF['sms_compte']) && !empty($CF['sms_utilisateur']) && !empty($CF['sms_mot_de_passe']) && !empty($CF['sms_expediteur']));
-  $TESTERS = SMS ? [] : array_map(fn($p) => substr(preg_replace('/\D/', '', (string)$p), -9), $CF['numeros_essai'] ?? []);
+  // reglages.json est écrit par la page admin : clé Orange, numéros d'essai, ouverture au public.
+  $RG = reglages();
+  define('SMS', !empty($RG['cle']) ? 'orange' : (!empty($CF['sms_compte']) && !empty($CF['sms_utilisateur']) && !empty($CF['sms_mot_de_passe']) && !empty($CF['sms_expediteur']) ? 'ovh' : ''));
+  define('OUVERT', SMS !== '' && ($RG['ouvert'] ?? false) === true);
+  $TESTERS = $RG['numeros'] ?? array_map(fn($p) => substr(preg_replace('/\D/', '', (string)$p), -9), $CF['numeros_essai'] ?? []);
   try { $db = new PDO("mysql:host={$CF['db_serveur']};dbname={$CF['db_nom']};charset=utf8mb4", $CF['db_utilisateur'], $CF['db_mot_de_passe'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false, PDO::MYSQL_ATTR_FOUND_ROWS => true]); }
   catch (PDOException $e) { error_log('Jeton Rapide : base inaccessible, code ' . $e->getCode()); bad('Installation : connexion à la base de données impossible. Vérifie les lignes db_ de config.php.', 503); }
   unset($CF['db_mot_de_passe']);
@@ -96,8 +100,30 @@ function limit(string $k, int $max, int $ms): void {
 function phone($v): string { $t = preg_replace('/^(00)?221(?=\d{9}$)/', '', preg_replace('/\D/', '', is_string($v) ? $v : '')); return preg_match('/^7[05678]\d{7}$/D', $t) ? $t : bad('Entre un numéro mobile sénégalais à 9 chiffres.'); }
 function whole($v, int $min, int $max): int { return is_int($v) && $v >= $min && $v <= $max ? $v : bad('Valeur incorrecte.'); }
 function text($v, int $max): string { $t = is_string($v) ? trim($v) : ''; return $t !== '' && mb_strlen($t) <= $max ? $t : bad('Texte manquant ou trop long.'); }
+function reglages(): array { $f = __DIR__ . '/prive/reglages.json'; return is_file($f) ? json_decode(file_get_contents($f), true, 5, JSON_THROW_ON_ERROR) : []; }
+function regler(array $v): void {
+  global $RG, $TESTERS; $RG = $v + reglages(); $f = __DIR__ . '/prive/reglages.json'; $t = $f . bin2hex(random_bytes(4));
+  $s = json_encode($RG); if (@file_put_contents($t, $s) !== strlen($s) || !chmod($t, 0600) || !rename($t, $f)) bad("Impossible d'enregistrer les réglages.", 500);
+  $TESTERS = $RG['numeros'] ?? $TESTERS;
+}
+function http(string $url, array $head, string $body): array {
+  $c = curl_init($url); curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_HTTPHEADER => $head]);
+  $r = json_decode((string)curl_exec($c), true); return [curl_getinfo($c, CURLINFO_RESPONSE_CODE), is_array($r) ? $r : []];
+}
+// API « SMS Senegal » d'Orange. Renvoie '' si le SMS est parti, sinon la raison.
+function orange(string $phone, string $msg): string {
+  global $CF, $RG; $u = $CF['orange_url'] ?? 'https://api.orange.com';
+  [$s, $r] = http("$u/oauth/v3/token", ['Authorization: Basic ' . $RG['cle'], 'Content-Type: application/x-www-form-urlencoded', 'Accept: application/json'], 'grant_type=client_credentials');
+  if ($s !== 200 || !is_string($r['access_token'] ?? null)) return $s === 0 ? 'Orange ne répond pas.' : "Orange refuse la clé (erreur $s). Recopie l'Authorization header.";
+  $m = ['address' => "tel:+221$phone", 'senderAddress' => 'tel:+2210000', 'outboundSMSTextMessage' => ['message' => $msg]]; if (!empty($RG['nom'])) $m['senderName'] = $RG['nom'];
+  [$s, $r] = http("$u/smsmessaging/v1/outbound/tel%3A%2B2210000/requests", ['Authorization: Bearer ' . $r['access_token'], 'Content-Type: application/json'], json_encode(['outboundSMSMessageRequest' => $m]));
+  if ($s === 201) return '';
+  $e = $r['requestError']['serviceException'] ?? $r['requestError']['policyException'] ?? $r; $d = trim(($e['text'] ?? $e['message'] ?? '') . ' ' . (is_string($e['variables'][0] ?? null) ? $e['variables'][0] : ($e['description'] ?? '')));
+  return "Orange refuse l'envoi (erreur $s) : " . mb_substr($d ?: 'sans détail', 0, 200);
+}
 function sms(string $phone, string $msg): void {
   global $CF;
+  if (SMS === 'orange') { if ($e = orange($phone, $msg)) { error_log("Jeton Rapide : $e"); bad("Le SMS n'a pas pu être envoyé. Réessaie plus tard.", 502); } return; }
   // Service « http2sms » d'OVH.
   $c = curl_init('https://www.ovh.com/cgi-bin/sms/http2sms.cgi');
   curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query(['account' => $CF['sms_compte'], 'login' => $CF['sms_utilisateur'], 'password' => $CF['sms_mot_de_passe'], 'from' => $CF['sms_expediteur'], 'to' => '00221' . $phone, 'message' => $msg, 'noStop' => 1, 'contentType' => 'application/json'])]);
@@ -131,8 +157,8 @@ function state(int $id): array {
     'withdrawals' => all('SELECT id,op,n,status,note,created FROM jr_withdrawals WHERE user_id=? ORDER BY id DESC LIMIT 50', $id)];
 }
 function dash(): array {
-  global $TESTERS;
-  return cfg() + ['ip' => $_SERVER['REMOTE_ADDR'], 'codes' => $TESTERS ? all('SELECT phone, plain code FROM jr_codes WHERE plain IS NOT NULL AND exp>?', now()) : null, 'value' => VALUE, 'issued' => issued(), 'questions' => one('SELECT COUNT(*) n FROM jr_questions')['n'],
+  global $TESTERS, $RG;
+  return cfg() + ['ip' => $_SERVER['REMOTE_ADDR'], 'sms' => ['pret' => SMS !== '' || !empty($RG['cle']), 'nom' => $RG['nom'] ?? '', 'numeros' => $TESTERS, 'ouvert' => $RG['ouvert'] ?? false], 'codes' => empty($RG['ouvert']) ? all('SELECT phone, plain code FROM jr_codes WHERE plain IS NOT NULL AND exp>?', now()) : null, 'value' => VALUE, 'issued' => issued(), 'questions' => one('SELECT COUNT(*) n FROM jr_questions')['n'],
     'withdrawals' => all("SELECT w.*, u.phone, u.blocked, u.created joined, (SELECT COUNT(*) FROM jr_games g WHERE g.user_id=u.id) games FROM jr_withdrawals w JOIN jr_users u ON u.id=w.user_id ORDER BY w.status='wait' DESC, w.id DESC LIMIT 200"),
     'users' => array_map(fn($u) => ['good' => (int)$u['good'], 'asked' => (int)$u['asked']] + $u, all('SELECT u.id,u.phone,u.stars,u.tokens,u.blocked,COUNT(g.id) games,COALESCE(SUM(g.good),0) good,COALESCE(SUM(g.i),0) asked FROM jr_users u LEFT JOIN jr_games g ON g.user_id=u.id GROUP BY u.id ORDER BY u.tokens DESC, u.stars DESC LIMIT 50'))];
 }
@@ -152,12 +178,13 @@ function route(string $k): never {
     'GET /api/rules' => (function () { $c = cfg(); return $c + ['value' => VALUE, 'remaining' => remaining($c)]; })(),
     'POST /api/code' => (function () use ($in, $ip, $TESTERS) {
       $p = phone($in('phone')); if ($in('adult') !== true) bad('Tu dois avoir 18 ans et accepter le règlement.');
-      if (!SMS && !in_array($p, $TESTERS, true)) bad("Le jeu n'est pas encore ouvert au public.", 403);
+      if (!OUVERT && !in_array($p, $TESTERS, true)) bad("Le jeu n'est pas encore ouvert au public.", 403);
       limit("sms-ip:$ip", 10, 3600000); limit("sms-min:$p", 1, 60000); limit("sms-day:$p", 5, DAY); limit('sms-all', 500, DAY);
       $code = sprintf('%06d', random_int(0, 999999));
-      q('REPLACE INTO jr_codes VALUES(?,?,?,0,?)', $p, mac($p . $code), now() + 600000, SMS ? null : $code);
-      if (SMS) sms($p, "Jeton Rapide : ton code est $code. Ne le partage avec personne.");
-      return ['ok' => true, 'essai' => !SMS];
+      q('REPLACE INTO jr_codes VALUES(?,?,?,0,?)', $p, mac($p . $code), now() + 600000, OUVERT ? null : $code);
+      // Pendant l'essai, si le SMS ne part pas, le code reste visible dans l'admin.
+      $parti = SMS !== ''; if ($parti) try { sms($p, "Jeton Rapide : ton code est $code. Ne le partage avec personne."); } catch (Bad $e) { if (OUVERT) throw $e; $parti = false; }
+      return ['ok' => true, 'essai' => !$parti];
     })(),
     'POST /api/login' => (function () use ($in, $ip) {
       $p = phone($in('phone')); limit("code-ip:$ip", 40, 3600000);
@@ -219,6 +246,18 @@ function route(string $k): never {
       if (!$paid) book($w['user_id'], 'remboursement', 0, $w['n'], $id);
       return dash(); }); })(),
     'POST /api/admin/settings' => (function () use ($in) { admin(); $v = ['budget' => whole($in('budget'), 0, 1000000000), 'cost' => whole($in('cost'), 1, 10000000), 'max' => whole($in('max'), 1, 50)]; return tx(function () use ($v) { foreach ($v as $k => $x) q('UPDATE jr_settings SET v=? WHERE k=?', $x, $k); return dash(); }); })(),
+    'POST /api/admin/sms' => (function () use ($in) {
+      admin(); $l = is_array($in('numeros')) ? array_values(array_unique(array_map('phone', $in('numeros')))) : []; if (!$l || count($l) > 20) bad("Entre de 1 à 20 numéros d'essai.");
+      $v = ['numeros' => $l, 'nom' => is_string($in('nom')) ? trim($in('nom')) : '']; if (!preg_match('/^[A-Za-z0-9 ]{0,11}$/D', $v['nom'])) bad("Le nom d'expéditeur : 11 lettres ou chiffres au plus, sans accent.");
+      $k = is_string($in('cle')) ? preg_replace('/^Basic\s+/i', '', trim($in('cle'))) : ''; // vide : on garde la clé déjà enregistrée
+      if ($k !== '') { if (!preg_match('~^[A-Za-z0-9+/]{20,400}={0,2}$~D', $k) || !str_contains((string)base64_decode($k, true), ':')) bad("Cette clé n'est pas un « Authorization header » Orange."); $v['cle'] = $k; }
+      regler($v); return dash();
+    })(),
+    'POST /api/admin/sms-test' => (function () {
+      global $TESTERS; admin(); limit('sms-test', 10, DAY); if (SMS !== 'orange') bad("Enregistre d'abord la clé Orange.");
+      if ($e = orange($TESTERS[0], 'Jeton Rapide : les SMS fonctionnent.')) bad($e, 502); return dash();
+    })(),
+    'POST /api/admin/ouvrir' => (function () use ($in) { admin(); $o = $in('ouvert') === true; if ($o && SMS === '') bad("Branche d'abord les SMS."); regler(['ouvert' => $o]); return dash(); })(),
     'POST /api/admin/block' => (function () use ($in) { admin(); q('UPDATE jr_users SET blocked=? WHERE id=?', $in('blocked') === true ? 1 : 0, whole($in('id'), 1, PHP_INT_MAX)); return dash(); })(),
     'POST /api/admin/question' => (function () use ($in) {
       admin(); $a = is_array($in('a')) && count($in('a')) === 4 ? array_map(fn($x) => text($x, 80), array_values($in('a'))) : bad('Il faut 4 réponses.');

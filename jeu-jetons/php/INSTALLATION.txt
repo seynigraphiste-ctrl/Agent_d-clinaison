@@ -26,7 +26,7 @@ JETON RAPIDE : INSTALLATION SUR OVH
    Verifie que https://iconecreation.com/Jetonrapide/prive/questions.json est refuse (403).
 
 6. OUVERTURE AU PUBLIC
-   Remplis les 4 lignes sms_ avec un compte SMS OVH : tout le monde peut alors jouer.
+   Page admin, cadre « SMS et ouverture » : colle la clé SMS Orange, essaie, puis ouvre au public.
    Ne le fais qu'apres l'accord juridique et avec le budget des gains disponible.
 
 Mise a jour : renvoie les fichiers sans remplacer prive/config.php.

@@ -15,6 +15,12 @@ function draw() {
   $('users').innerHTML = D.users.map(u => `<li class="row"><span><b>${esc(u.phone)}</b> · étoiles : ${f(u.stars)} · jetons : ${u.tokens}<br>Parties : ${u.games} · bonnes réponses : ${u.asked ? Math.round(u.good / u.asked * 100) : 0} %</span><button data-u="${u.id}" data-b="${u.blocked ? '' : 1}">${u.blocked ? 'Réactiver' : 'Suspendre'}</button></li>`).join('') || '<li>Aucun joueur pour le moment.</li>';
   ip = D.ip || ip; $('sys').textContent = `Adresse internet vue par le serveur : ${ip}`;
   $('essai').hidden = !D.codes; if (D.codes) $('codes').innerHTML = D.codes.map(c => `<li>${esc(c.phone)} : <b>${esc(c.code)}</b></li>`).join('') || '<li>Aucun code en attente. Demande un code dans le jeu, puis recharge cette page.</li>';
+  const S = D.sms; $('sf').hidden = !S;
+  if (S) {
+    $('s-etat').textContent = `SMS : ${S.pret ? 'clé enregistrée' : 'pas branchés'}. Jeu : ${S.ouvert ? 'ouvert à tout le monde' : "réservé aux numéros d'essai"}.`;
+    $('s-num').value = S.numeros.join(', '); $('s-nom').value = S.nom; $('s-cle').value = ''; $('s-cle').placeholder = S.pret ? 'Déjà enregistrée. Laisse vide pour la garder.' : 'Basic …';
+    $('s-pub').textContent = S.ouvert ? 'Fermer au public' : 'Ouvrir au public'; $('s-ok').checked = false; $('s-ok').parentElement.hidden = S.ouvert;
+  }
   for (const k of ['budget', 'cost', 'max']) $('c-' + k).value = D[k];
   $('qn').textContent = `Le jeu contient ${f(D.questions)} questions. Ajoutes-en régulièrement pour que les joueurs ne les apprennent pas par cœur.`;
 }
@@ -23,5 +29,8 @@ $('out').onclick = async () => { await api('/logout', {}).catch(() => { }); show
 $('reqs').onclick = e => { const { w, p } = e.target.dataset; if (w) act(() => api('/withdrawal', { id: +w, paid: !!p, note: $('n' + w).value }), 'Retrait mis à jour.'); };
 $('users').onclick = e => { const { u, b } = e.target.dataset; if (u) act(() => api('/block', { id: +u, blocked: !!b }), 'Compte mis à jour.'); };
 $('cfg').onsubmit = e => { e.preventDefault(); act(() => api('/settings', { budget: +$('c-budget').value, cost: +$('c-cost').value, max: +$('c-max').value }), 'Règles enregistrées.'); };
+$('sf').onsubmit = e => { e.preventDefault(); act(() => api('/sms', { numeros: $('s-num').value.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean), cle: $('s-cle').value, nom: $('s-nom').value }), 'Réglages enregistrés.', 'm-s'); };
+$('s-test').onclick = () => act(() => api('/sms-test', {}), "SMS accepté par Orange pour le premier numéro d'essai. Regarde ton téléphone.", 'm-s');
+$('s-pub').onclick = () => { if (!D.sms.ouvert && !$('s-ok').checked) { $('m-s').textContent = "Coche d'abord la case de confirmation."; return; } act(() => api('/ouvrir', { ouvert: !D.sms.ouvert }), 'Ouverture mise à jour.', 'm-s'); };
 $('qf').onsubmit = e => { e.preventDefault(); act(async () => { const d = await api('/question', { t: $('q-t').value, a: [0, 1, 2, 3].map(i => $('q-' + i).value) }); $('qf').reset(); return d; }, 'Question ajoutée.'); };
 api('').then(d => { D = d; draw(); }).catch(() => show(false));

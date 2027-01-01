@@ -13,7 +13,7 @@ return [
   // Essai privé : seuls ces numéros peuvent jouer, et leur code s'affiche dans l'admin
   'numeros_essai' => ['771234567'],
 
-  // SMS OVH. Une fois ces 4 lignes remplies, le jeu est OUVERT AU PUBLIC.
+  // SMS OVH, facultatif. Les SMS Orange se règlent dans la page admin, ainsi que l'ouverture au public.
   'sms_compte' => '',        // exemple : sms-ab12345-1
   'sms_utilisateur' => '',
   'sms_mot_de_passe' => '',

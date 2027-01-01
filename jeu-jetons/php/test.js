@@ -6,8 +6,8 @@ const sql = s => execSync(process.env.MYSQL + ' -N', { input: s }).toString().tr
 const client = () => { let ck = ''; return async (u, b, h = {}) => { const r = await fetch(U + '/api/' + u, { method: b ? 'POST' : 'GET', headers: { 'content-type': 'application/json', cookie: ck, ...h }, body: b && JSON.stringify(b) }); const c = r.headers.get('set-cookie'); if (c) { A.match(c, /path=\/Jetonrapide; secure; HttpOnly; SameSite=Strict/i); ck = c.split(';')[0]; } return { s: r.status, ...await r.json() }; }; };
 const join = async phone => { const c = client(); A.equal((await c('code', { phone, adult: true })).s, 200); const code = sql(`SELECT plain FROM jr_codes WHERE phone='${phone}'`); A.equal((await c('login', { phone, code: code === '000000' ? '111111' : '000000' })).s, 400); const two = await Promise.all([c('login', { phone, code }), client()('login', { phone, code })]); A.deepEqual(two.map(r => r.s).sort(), [200, 400], 'un code sert une seule fois'); return two[0].s === 200 ? c : null; };
 test('fichiers privés et pages', async () => {
-  for (const f of ['prive/config.php', 'prive/questions.json', 'prive/config.exemple.php', 'prive/index.html']) A.equal((await fetch(U + '/' + f)).status, 403, f);
-  for (const u of ['', '/']) A.match(await (await fetch(U + u)).text(), /data-base="\/Jetonrapide\/"[^]*src="\/Jetonrapide\/app\.js"/);
+  for (const f of ['prive/config.php', 'prive/questions.json', 'prive/config.exemple.php', 'prive/index.html', 'prive/reglages.json']) A.equal((await fetch(U + '/' + f)).status, 403, f);
+  for (const u of ['', '/']) A.match(await (await fetch(U + u)).text(), /data-base="\/Jetonrapide\/"[^]*src="\/Jetonrapide\/app\.js\?v=\d+"/);
   A.match(await (await fetch(U + '/admin')).text(), /admin\.js/); A.equal((await fetch(U + '/app.js')).status, 200);
 });
 test('parcours complet', async () => {
@@ -45,4 +45,25 @@ test('parcours complet', async () => {
   await a('admin/block', { id: d.users[0].id, blocked: true }); A.equal((await c('withdraw', { op: 'Wave', n: 1 })).s, 403);
   for (let i = 0; i < 6; i++) await x('admin/login', { password: 'faux' }); A.equal((await x('admin/login', { password: 'motdepasse-test' })).s, 429);
   await a('admin/logout', {}); A.equal((await a('admin')).s, 401);
+});
+// Faux serveur Orange : config.php d'essai doit contenir 'orange_url' => 'http://127.0.0.1:9911'.
+test('SMS Orange et ouverture', async () => {
+  const got = []; let fail = false;
+  const srv = require('node:http').createServer(async (q, r) => { let b = ''; for await (const x of q) b += x; got.push([q.url, q.headers.authorization, b]); const t = q.url.includes('token'); r.writeHead(t ? (q.headers.authorization === 'Basic ' + cle ? 200 : 401) : fail ? 403 : 201); r.end(JSON.stringify(t ? { access_token: 'T' } : fail ? { requestError: { policyException: { text: 'Solde', variables: ['epuise'] } } } : {})); });
+  const cle = Buffer.from('identifiant-essai:secret-essai').toString('base64'); await new Promise(f => srv.listen(9911, '127.0.0.1', f));
+  try {
+    sql('UPDATE jr_hits SET n=0'); const a = client(), x = client(); await a('admin/login', { password: 'motdepasse-test' });
+    for (const u of ['admin/sms', 'admin/sms-test', 'admin/ouvrir']) A.equal((await x(u, { ouvert: true })).s, 401);
+    A.equal((await a('admin/ouvrir', { ouvert: true })).s, 400, 'pas de SMS, pas d’ouverture');
+    A.equal((await a('admin/sms', { numeros: ['771234567'], cle: 'pas une clé', nom: '' })).s, 400); A.equal((await a('admin/sms', { numeros: [], cle })).s, 400); A.equal((await a('admin/sms', { numeros: ['771234567'], nom: 'é' })).s, 400);
+    let d = await a('admin/sms', { numeros: ['771234567', '76 726 62 62'], cle: 'Basic ' + cle, nom: 'JetonRapide' }); A.equal(d.s, 200); A.deepEqual(d.sms, { pret: true, nom: 'JetonRapide', numeros: ['771234567', '767266262'], ouvert: false }); A.ok(!JSON.stringify(d).includes(cle));
+    A.equal((await a('admin/sms-test', {})).s, 200); A.equal((await x('code', { phone: '781112233', adult: true })).s, 403, 'SMS branchés, jeu toujours fermé');
+    got.length = 0; A.equal((await x('code', { phone: '767266262', adult: true })).essai, false); const m = JSON.parse(got[1][2]).outboundSMSMessageRequest;
+    A.equal(got[1][0], '/smsmessaging/v1/outbound/tel%3A%2B2210000/requests'); A.equal(got[1][1], 'Bearer T'); A.equal(m.address, 'tel:+221767266262'); A.equal(m.senderName, 'JetonRapide');
+    const code = m.outboundSMSTextMessage.message.match(/\d{6}/)[0]; A.equal((await x('login', { phone: '767266262', code })).s, 200);
+    fail = true; d = await a('admin/sms-test', {}); A.equal(d.s, 502); A.match(d.error, /403.*Solde epuise/); sql('UPDATE jr_hits SET n=0'); A.equal((await x('code', { phone: '767266262', adult: true })).essai, true, 'essai : code visible dans l’admin');
+    A.equal((await a('admin/ouvrir', { ouvert: true })).sms.ouvert, true); A.equal((await x('code', { phone: '781112233', adult: true })).s, 502); fail = false; sql('UPDATE jr_hits SET n=0');
+    A.equal((await x('code', { phone: '781112233', adult: true })).s, 200); A.equal(sql("SELECT plain IS NULL FROM jr_codes WHERE phone='781112233'"), '1', 'ouvert : aucun code en clair'); A.equal((await a('admin')).codes, null);
+    A.equal((await a('admin/sms', { numeros: ['771234567'], cle: '', nom: '' })).sms.pret, true); A.equal((await a('admin/ouvrir', { ouvert: false })).sms.ouvert, false); A.equal((await x('code', { phone: '761112233', adult: true })).s, 403);
+  } finally { srv.close(); }
 });

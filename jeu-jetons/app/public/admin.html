@@ -8,11 +8,19 @@
 <main class="stack" id="dash" hidden>
 <div class="card blue"><h2>Budget restant</h2><div class="big" id="a-left"></div><p id="a-txt"></p><div class="bar"><i id="a-bar"></i></div></div>
 <p class="msg" id="m" role="status"></p>
-<div class="card" id="essai" hidden><h2>Essai privé</h2><p>Les SMS ne sont pas branchés. Seuls les numéros d'essai peuvent entrer. Voici leurs codes :</p><ul id="codes"></ul></div>
+<div class="card" id="essai" hidden><h2>Essai privé</h2><p>Seuls les numéros d'essai peuvent entrer. Voici leurs codes :</p><ul id="codes"></ul></div>
 <div class="card"><h2>Retraits à payer</h2><p>Vérifie le joueur, envoie l'argent depuis ton compte Wave ou Orange Money, puis entre la référence de la transaction.</p><ul id="reqs"></ul></div>
 <div class="card"><h2>Retraits traités</h2><ul id="done"></ul></div>
 <form class="card" id="cfg"><h2>Règles du jeu</h2><div class="two"><label>Budget total (FCFA)<input id="c-budget" type="number" min="0" step="50000"></label><label>Étoiles pour 1 jeton<input id="c-cost" type="number" min="1" step="1"></label><label>Parties par jour<input id="c-max" type="number" min="1" max="50"></label></div><button class="go">Enregistrer</button></form>
 <div class="card"><h2>Meilleurs joueurs</h2><ul id="users"></ul></div>
+<form class="card" id="sf" hidden><h2>SMS et ouverture</h2><p id="s-etat"></p>
+<label>Numéros d'essai, séparés par une virgule<input id="s-num" required></label>
+<label>Clé Orange (« Authorization header »)<input id="s-cle" type="password" autocomplete="off"></label>
+<label>Nom d'expéditeur accepté par Orange (facultatif)<input id="s-nom" maxlength="11"></label>
+<div class="row"><button class="go">Enregistrer</button><button type="button" id="s-test">Envoyer un SMS d'essai</button></div>
+<p class="msg" id="m-s" role="status"></p>
+<label class="check"><input type="checkbox" id="s-ok"> J'ai l'accord juridique, l'argent des gains est disponible et les questions sont relues.</label>
+<button type="button" id="s-pub"></button></form>
 <form class="card" id="qf"><h2>Ajouter une question</h2><p id="qn"></p><label>Question<input id="q-t" maxlength="200" required></label><div class="two"><label>Bonne réponse<input id="q-0" maxlength="80" required></label><label>Mauvaise réponse 1<input id="q-1" maxlength="80" required></label><label>Mauvaise réponse 2<input id="q-2" maxlength="80" required></label><label>Mauvaise réponse 3<input id="q-3" maxlength="80" required></label></div><button class="go">Ajouter</button></form>
 <p id="sys"></p>
 </main></body></html>
